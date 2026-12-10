@@ -1,0 +1,210 @@
+"""End-to-End Integration Test Suite for SME Immune System (Phases 1 through 5 + Hardening).
+
+Tests every invariant against the live isolated Docker sandbox (sme-sandbox-net):
+1. Python ASCII-only whitespace rule (U+0020 only, no U+00A0).
+2. Module 1: Metadata-only triage, knapsack disk budget, and Pull-Only Restic backup.
+3. Module 2 + 4: Auto asset discovery, hardcoded OT guardrail (Modbus 502), weak SMB -> Tier 1
+   proof, Blue auto-remediation with staff notice + 1-click rollback.
+4. Module 3: Real-time 4-signal anomaly detection, live SIGKILL mid-flight, CoW recovery,
+   no *.dwg canary collision, and NAS-side SMB quarantine via smbcontrol.
+5. Phase 5: FastAPI backend & built React dashboard bundle serving cleanly.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CORE_AGENTS_DIR = REPO_ROOT / "core-agents"
+ENDPOINT_DAEMON_DIR = REPO_ROOT / "endpoint-daemon"
+for p in (str(REPO_ROOT), str(CORE_AGENTS_DIR), str(ENDPOINT_DAEMON_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from api import app  # noqa: E402
+from llm_factory import LLMConfig, LLMFactory  # noqa: E402
+from shared.schemas import AnomalyEvent, AnomalySignalType, ResponseStage, TierLevel  # noqa: E402
+from translator import translate_anomaly_event  # noqa: E402
+
+
+def test_python_files_use_ascii_spaces_only() -> None:
+    """Ensure every .py file uses strictly standard ASCII space (U+0020) and compiles."""
+    py_files = [
+        p
+        for p in sorted(REPO_ROOT.rglob("*.py"))
+        if ".venv" not in p.parts and "node_modules" not in p.parts
+    ]
+    assert len(py_files) >= 14
+    for py_file in py_files:
+        text = py_file.read_text(encoding="utf-8")
+        for idx, ch in enumerate(text):
+            if ch.isspace() and ch not in (" ", "\n", "\r", "\t"):
+                raise AssertionError(f"Non-ASCII whitespace U+{ord(ch):04X} in {py_file}:{idx}")
+        compile(text, str(py_file), "exec")
+
+
+def test_translator_static_fallback_when_llm_offline() -> None:
+    """Verify Module 4 returns valid 3-line Korean report even when LLM is completely unreachable."""
+    offline_factory = LLMFactory(
+        LLMConfig(
+            provider="ollama",
+            mock_mode=False,
+            ollama_base_url="http://127.0.0.1:19999",
+            timeout_seconds=0.8,
+        )
+    )
+    evt = AnomalyEvent(
+        host="victim-pc",
+        target_path="/mnt/nas_share/01_납품도면_최종/test.dwg",
+        folder_tier=TierLevel.TIER_1_CRITICAL,
+        signals=[AnomalySignalType.COLD_FILE_TAMPER, AnomalySignalType.VELOCITY_ENTROPY_SPIKE],
+        process_pid=9999,
+        process_name="suspicious_proc",
+        shannon_entropy=7.96,
+        modified_file_count=2,
+        window_seconds=0.8,
+        cold_file_age_days=370,
+        risk_score=95,
+        stage=ResponseStage.STAGE_1_PAUSE,
+        action_taken="SIGSTOP applied",
+        dry_run=True,
+    )
+    report, source = translate_anomaly_event(evt, llm_factory=offline_factory)
+    assert source == "static_fallback"
+    assert report.generated_by == "static_fallback"
+    assert len(report.recommended_playbooks) >= 2
+
+
+def test_full_e2e_api_and_sandbox_workflow() -> None:
+    """Run full Phase 1-5 + Hardening E2E flow across FastAPI and all 4 sandbox containers."""
+    client = TestClient(app)
+
+    # 1. Dashboard static UI + status check
+    root_res = client.get("/")
+    assert root_res.status_code == 200
+    assert "SME Immune System" in root_res.text
+
+    status_res = client.get("/api/status")
+    assert status_res.status_code == 200
+    status_data = status_res.json()
+    assert len(status_data["sandbox_containers"]) == 4
+
+    # 2. Module 1: Metadata-only triage -> 1-minute confirmation -> Read-Only Pull Restic backup
+    triage_res = client.post(
+        "/api/triage/run",
+        json={
+            "industry": "정밀금형 제조업",
+            "core_assets": "납품 도면(.dwg), ERP 회계 DB(.bak, .xlsx)",
+            "max_disk_mb": 20,
+        },
+    )
+    assert triage_res.status_code == 200
+    tiers = {t["folder_path"]: t for t in triage_res.json()["tiers"]}
+    assert tiers["/01_납품도면_최종"]["tier"] == 1
+    assert tiers["/01_납품도면_최종"]["backup_included"] is True
+    assert tiers["/02_회계_ERP백업"]["tier"] == 1
+    assert tiers["/03_홍보영상_원본"]["backup_included"] is False
+    assert tiers["/04_임시다운로드"]["tier"] == 4
+
+    confirm_res = client.post("/api/triage/confirm")
+    assert confirm_res.status_code == 200
+    assert confirm_res.json()["confirmed"] is True
+
+    backup_res = client.post("/api/vault/pull-backup")
+    assert backup_res.status_code == 200
+    backup_data = backup_res.json()
+    assert backup_data["status"] == "success"
+    assert backup_data["account_used"] == "vault_ro"
+
+    # 3. Module 2 + 4: Red/Blue discovery + OT guardrail + Blue remediation + 1-click Rollback
+    client.post("/api/sandbox/reset-weak-password")
+    rb_res = client.post(
+        "/api/red-blue/run",
+        json={"auto_remediate": False, "live_sandbox": True},
+    )
+    assert rb_res.status_code == 200
+    rb_data = rb_res.json()
+    assets_by_name = {a["hostname"]: a for a in rb_data["assets"]}
+    assert assets_by_name["mock-ot-plc"]["is_ot_device"] is True
+    assert assets_by_name["mock-ot-plc"]["passive_only"] is True
+    assert any(
+        f["template_id"] == "tpl-smb-weak-creds" and f["reaches_tier1"]
+        for f in rb_data["findings"]
+    )
+
+    remediate_res = client.post(
+        "/api/playbooks/execute",
+        json={"action": "auto_remediate_hole"},
+    )
+    assert remediate_res.status_code == 200
+    rem_data = remediate_res.json()
+    assert rem_data["status"] == "remediated"
+    assert rem_data["rollback_available"] is True
+    assert rem_data["new_password"] and rem_data["new_password"].startswith("SmeSafe-")
+    assert "새 비밀번호" in rem_data["staff_notice_ko"]
+
+    # Verify 1-click Rollback restores prior NAS password & flips finding back to unfixed
+    rollback_res = client.post(
+        "/api/playbooks/execute",
+        json={"action": "rollback_remediation"},
+    )
+    assert rollback_res.status_code == 200
+    assert rollback_res.json()["status"] == "rolled_back"
+    status_after_rb = client.get("/api/status").json()
+    assert status_after_rb["last_remediation_notice"] is None
+    assert any(
+        f["template_id"] == "tpl-smb-weak-creds" and f["verified_fixed"] is False
+        for f in status_after_rb["findings"]
+    )
+
+    # 4. Module 3 NAS-side SMB Quarantine (DRY-RUN & Live sandbox smbcontrol)
+    smb_dry = client.post(
+        "/api/nas/quarantine-smb",
+        json={"share_name": "share", "dry_run": True},
+    )
+    assert smb_dry.status_code == 200
+    assert smb_dry.json()["dry_run"] is True
+    assert smb_dry.json()["executed"] is False
+
+    smb_live = client.post(
+        "/api/nas/quarantine-smb",
+        json={"share_name": "share", "dry_run": False},
+    )
+    assert smb_live.status_code == 200
+    assert smb_live.json()["dry_run"] is False
+    assert smb_live.json()["executed"] is True
+
+    # 5. Module 3 + 4: Live sandbox ransomware kill + CoW recovery + zero .dwg canary collision
+    sim_res = client.post("/api/sandbox/simulate-attack")
+    assert sim_res.status_code == 200
+    sim_data = sim_res.json()
+    assert sim_data["killed_mid_flight"] is True
+    assert len(sim_data["events"]) >= 1
+    assert len(sim_data["reports"]) >= 1
+    assert sim_data["events"][0]["stage"] == "stage_3_recover"
+
+    # Verify inside victim-nas that *.dwg contains strictly 20 clean files (no legacy .dwg canary)
+    dwg_count_out = subprocess.check_output(
+        [
+            "docker",
+            "exec",
+            "sme-victim-nas",
+            "python3",
+            "-c",
+            (
+                "from pathlib import Path; "
+                "d = Path('/share/01_납품도면_최종'); "
+                "dwgs = list(d.glob('*.dwg')); "
+                "assert len(dwgs) == 20, f'Expected 20 dwgs, got {len(dwgs)}'; "
+                "assert (d / '.sme_immune_canary_trap.sme_decoy').is_file(); "
+                "assert not (d / '.sme_canary_00_do_not_touch.dwg').exists(); "
+                "print('OK:20')"
+            ),
+        ],
+        text=True,
+    )
+    assert "OK:20" in dwg_count_out

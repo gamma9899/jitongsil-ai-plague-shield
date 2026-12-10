@@ -1,0 +1,194 @@
+"""Lightweight entropy, cold-file baseline, Canary decoy, and Copy-on-Write shadow recovery.
+
+Runs 100% locally with zero LLM calls and minimal CPU overhead.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+import shutil
+import time
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+SECONDS_PER_DAY = 86400
+CANARY_FILENAME = ".sme_immune_canary_trap.sme_decoy"
+LEGACY_CANARY_FILENAME = ".sme_canary_00_do_not_touch.dwg"
+ENTROPY_SAMPLE_BYTES = 65536
+
+
+@dataclass
+class FileBaseline:
+    """Initial file state recorded before monitoring starts."""
+
+    path: Path
+    mtime: float
+    age_days: int
+    size_bytes: int
+    sha256: str
+    entropy: float
+    shadow_path: Optional[Path] = None
+
+
+def calculate_shannon_entropy(data: bytes) -> float:
+    """Compute Shannon entropy in bits/byte (0.0 to 8.0)."""
+    if not data:
+        return 0.0
+    counts = Counter(data)
+    total = len(data)
+    entropy = 0.0
+    for count in counts.values():
+        prob = count / total
+        entropy -= prob * math.log2(prob)
+    return round(entropy, 3)
+
+
+def file_entropy_and_hash(path: Path) -> Tuple[float, str]:
+    """Read sample for entropy and full file for SHA-256 checksum."""
+    data = path.read_bytes()
+    ent = calculate_shannon_entropy(data[:ENTROPY_SAMPLE_BYTES])
+    digest = hashlib.sha256(data).hexdigest()
+    return ent, digest
+
+
+class CoWShadowManager:
+    """Maintains protected local shadow copies (simulated CoW) and Canary decoys for Tier 1."""
+
+    def __init__(self, watch_root: Path, shadow_root: Path) -> None:
+        self.watch_root = watch_root.resolve()
+        self.shadow_root = shadow_root.resolve()
+        self.shadow_root.mkdir(parents=True, exist_ok=True)
+        self.baselines: Dict[str, FileBaseline] = {}
+        self.canary_paths: set[str] = set()
+
+    def build_baseline_and_plant_canaries(
+        self,
+        tier1_folders: set[str],
+        max_shadow_file_bytes: int = 10 * 1024 * 1024,
+    ) -> int:
+        """Record mtime/hash baselines, create protected CoW shadows for Tier 1, and plant canaries."""
+        now = time.time()
+        indexed = 0
+
+        for entry in sorted(self.watch_root.iterdir()):
+            if not entry.is_dir() or entry.name.startswith("."):
+                continue
+
+            folder_key = f"/{entry.name}"
+            is_tier1 = folder_key in tier1_folders
+
+            # Remove legacy canary filename that could collide with *.dwg globs
+            legacy_canary = entry / LEGACY_CANARY_FILENAME
+            if legacy_canary.exists():
+                try:
+                    legacy_canary.unlink()
+                except OSError:
+                    pass
+
+            # Plant hidden Canary decoy with non-business extension (.sme_decoy)
+            canary_path = entry / CANARY_FILENAME
+            if not canary_path.exists():
+                canary_path.write_bytes(
+                    b"SME_IMMUNE_CANARY_DECOY_DO_NOT_MODIFY_0000111122223333\n" * 128
+                )
+                old_ts = now - (400 * SECONDS_PER_DAY)
+                os.utime(canary_path, (old_ts, old_ts))
+            self.canary_paths.add(str(canary_path.resolve()))
+
+            for dirpath, _dirnames, filenames in os.walk(entry):
+                for fname in filenames:
+                    if fname.startswith("."):
+                        continue
+                    fpath = (Path(dirpath) / fname).resolve()
+                    try:
+                        st = fpath.stat()
+                    except OSError:
+                        continue
+
+                    age_days = max(0, int((now - st.st_mtime) // SECONDS_PER_DAY))
+                    shadow_path: Optional[Path] = None
+                    ent = 0.0
+                    digest = ""
+
+                    if is_tier1 and st.st_size <= max_shadow_file_bytes:
+                        ent, digest = file_entropy_and_hash(fpath)
+                        rel = fpath.relative_to(self.watch_root)
+                        shadow_path = self.shadow_root / rel
+                        shadow_path.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(fpath, shadow_path)
+                        os.utime(shadow_path, (st.st_atime, st.st_mtime))
+                    else:
+                        try:
+                            with fpath.open("rb") as handle:
+                                ent = calculate_shannon_entropy(handle.read(ENTROPY_SAMPLE_BYTES))
+                        except OSError:
+                            ent = 0.0
+
+                    self.baselines[str(fpath)] = FileBaseline(
+                        path=fpath,
+                        mtime=st.st_mtime,
+                        age_days=age_days,
+                        size_bytes=int(st.st_size),
+                        sha256=digest,
+                        entropy=ent,
+                        shadow_path=shadow_path,
+                    )
+                    indexed += 1
+
+        return indexed
+
+    def is_canary(self, path: Path) -> bool:
+        """Return True if path matches a planted hidden Canary decoy file."""
+        return (
+            path.name == CANARY_FILENAME
+            or path.name.startswith(f"{CANARY_FILENAME}.")
+            or str(path.resolve()) in self.canary_paths
+        )
+
+    def lookup_baseline(self, path: Path) -> Optional[FileBaseline]:
+        """Lookup original baseline even if ransomware appended an extension (e.g. .sim_locked)."""
+        key = str(path.resolve())
+        if key in self.baselines:
+            return self.baselines[key]
+        # Check if an appended suffix was added to a known baseline filename
+        for suffix in (".sim_locked", ".locked", ".enc", ".crypt"):
+            if key.endswith(suffix):
+                orig_key = key[: -len(suffix)]
+                if orig_key in self.baselines:
+                    return self.baselines[orig_key]
+        return None
+
+    def recover_local_files(self, affected_paths: List[Path]) -> List[str]:
+        """Restore damaged files from protected local CoW shadow copies and clean encrypted artifacts."""
+        restored: List[str] = []
+        seen_originals: set[str] = set()
+
+        for path in affected_paths:
+            resolved = path.resolve()
+            baseline = self.lookup_baseline(resolved)
+            if not baseline or not baseline.shadow_path or not baseline.shadow_path.exists():
+                continue
+
+            orig_str = str(baseline.path)
+            if orig_str in seen_originals:
+                continue
+            seen_originals.add(orig_str)
+
+            # Remove renamed encrypted artifact (e.g. file.dwg.sim_locked)
+            if resolved != baseline.path and resolved.exists():
+                try:
+                    resolved.unlink()
+                except OSError:
+                    pass
+
+            # Restore clean original file and preserve original cold-file timestamps
+            baseline.path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(baseline.shadow_path, baseline.path)
+            os.utime(baseline.path, (baseline.mtime, baseline.mtime))
+            restored.append(str(baseline.path))
+
+        return restored

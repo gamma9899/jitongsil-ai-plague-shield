@@ -1,0 +1,392 @@
+"""Module 3: Real-time 4-Signal Anomaly Detection Daemon (watchdog + psutil).
+
+Zero LLM calls in the real-time path. Runs on lightweight rule + statistical logic:
+1. Cold File Tamper: write/rename on files untouched >= 180 days.
+2. Process-Folder Affinity Mismatch: unexpected process modifying learned business folder.
+3. Velocity + Shannon Entropy Spike: rapid writes + high entropy (7.5 ~ 8.0).
+4. Canary File Tamper / Unknown SMB Write: immediate Stage 2 Kill Switch trigger.
+
+Integrates Module 1's tier_policy.json to automatically escalate Tier 1 folders
+to MonitoringSensitivity.MAXIMUM.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import socket
+import sys
+import time
+from collections import deque
+from pathlib import Path
+from typing import Deque, Dict, List, Optional, Tuple
+
+from watchdog.events import FileSystemEvent, FileSystemEventHandler
+from watchdog.observers import Observer
+
+# Allow importing shared.schemas when launched standalone or inside container
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from entropy import CANARY_FILENAME, CoWShadowManager, calculate_shannon_entropy  # noqa: E402
+from responder import AutomatedResponder, identify_suspect_process  # noqa: E402
+from shared.schemas import (  # noqa: E402
+    AnomalyEvent,
+    AnomalySignalType,
+    FolderTier,
+    MonitoringSensitivity,
+    ResponseStage,
+    TierLevel,
+)
+
+# Learned/expected normal process-to-folder affinity profile
+DEFAULT_FOLDER_AFFINITY: Dict[str, set[str]] = {
+    "/01_납품도면_최종": {"acad.exe", "autocad", "freecad", "cad_viewer", "solidworks"},
+    "/02_회계_ERP백업": {"erp_sync", "excel.exe", "soffice.bin", "mysqldump", "pg_dump"},
+    "/03_홍보영상_원본": {"ffmpeg", "premiere", "davinci", "vlc"},
+    "/04_임시다운로드": {"chrome", "firefox", "curl", "wget", "unzip"},
+}
+
+COLD_FILE_THRESHOLD_DAYS = 180
+HIGH_ENTROPY_THRESHOLD = 7.5
+VELOCITY_WINDOW_SECONDS = 5.0
+
+
+class AnomalyDetectorHandler(FileSystemEventHandler):
+    """Lightweight real-time filesystem event analyzer and 3-stage auto-responder."""
+
+    def __init__(
+        self,
+        watch_root: Path,
+        cow_manager: CoWShadowManager,
+        responder: AutomatedResponder,
+        tier_map: Dict[str, FolderTier],
+        events_log_path: Path,
+        host_name: Optional[str] = None,
+    ) -> None:
+        super().__init__()
+        self.watch_root = watch_root.resolve()
+        self.cow_manager = cow_manager
+        self.responder = responder
+        self.tier_map = tier_map
+        self.events_log_path = events_log_path
+        self.events_log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.host_name = host_name or socket.gethostname()
+
+        # Sliding window of recent write events per folder: deque of (ts, path, entropy)
+        self.recent_writes: Dict[str, Deque[Tuple[float, Path, float]]] = {}
+        self.handled_pids: set[int] = set()
+        self.emitted_events: List[AnomalyEvent] = []
+        self._suppress_until: float = 0.0
+
+    def _folder_key_for(self, path: Path) -> str:
+        try:
+            rel = path.resolve().relative_to(self.watch_root)
+            return f"/{rel.parts[0]}" if rel.parts else "/"
+        except ValueError:
+            return "/"
+
+    def _tier_info(self, folder_key: str) -> Tuple[TierLevel, MonitoringSensitivity]:
+        ft = self.tier_map.get(folder_key)
+        if ft:
+            return ft.tier, ft.monitoring_sensitivity
+        return TierLevel.TIER_3_GENERAL, MonitoringSensitivity.NORMAL
+
+    def _safe_read_entropy(self, path: Path) -> float:
+        try:
+            if path.is_file():
+                with path.open("rb") as handle:
+                    return calculate_shannon_entropy(handle.read(65536))
+        except OSError:
+            pass
+        return 0.0
+
+    def _record_event(self, event: AnomalyEvent) -> None:
+        self.emitted_events.append(event)
+        with self.events_log_path.open("a", encoding="utf-8") as handle:
+            handle.write(event.model_dump_json() + "\n")
+        print(
+            f"[endpoint-daemon] {event.stage.value.upper()} | risk={event.risk_score} | "
+            f"signals={[s.value for s in event.signals]} | pid={event.process_pid} | "
+            f"action={event.action_taken}",
+            flush=True,
+        )
+
+    def _evaluate_path(
+        self,
+        target_path: Path,
+        deleted: bool = False,
+        canary_renamed: bool = False,
+    ) -> None:
+        now = time.time()
+        # Ignore our own CoW recovery writes while restoring damaged files
+        if now < self._suppress_until:
+            return
+
+        canary_hit = canary_renamed or self.cow_manager.is_canary(target_path)
+        if deleted and not canary_hit:
+            return
+        if not deleted and not target_path.exists() and not canary_hit:
+            return
+
+        folder_key = self._folder_key_for(target_path)
+        tier, sensitivity = self._tier_info(folder_key)
+        allowed_procs = DEFAULT_FOLDER_AFFINITY.get(folder_key, set())
+
+        signals: List[AnomalySignalType] = []
+        risk_score = 0
+
+        # Compute entropy early so low-entropy accidental canary touch stays at Stage 1 Pause
+        entropy = 0.0 if deleted else self._safe_read_entropy(target_path)
+
+        # Signal 4: Hidden Canary decoy tamper (Pause on low-entropy touch, Kill on delete/rename/high-entropy)
+        canary_high_confidence = False
+        if canary_hit:
+            signals.append(AnomalySignalType.UNKNOWN_SMB_OR_CANARY)
+            if (
+                deleted
+                or canary_renamed
+                or entropy >= HIGH_ENTROPY_THRESHOLD
+                or target_path.name != CANARY_FILENAME
+            ):
+                canary_high_confidence = True
+                risk_score += 90
+            else:
+                risk_score += 55
+
+        # Signal 1: Cold File tamper (>= 180 days untouched)
+        baseline = self.cow_manager.lookup_baseline(target_path)
+        cold_age: Optional[int] = None
+        if baseline and baseline.age_days >= COLD_FILE_THRESHOLD_DAYS:
+            cold_age = baseline.age_days
+            signals.append(AnomalySignalType.COLD_FILE_TAMPER)
+            risk_score += 40 if sensitivity == MonitoringSensitivity.MAXIMUM else 25
+
+        # Signal 3: Velocity + Shannon Entropy spike
+        window = self.recent_writes.setdefault(folder_key, deque())
+        window.append((now, target_path, entropy))
+        while window and (now - window[0][0]) > VELOCITY_WINDOW_SECONDS:
+            window.popleft()
+
+        unique_files = {p for _, p, _ in window}
+        if entropy >= HIGH_ENTROPY_THRESHOLD:
+            signals.append(AnomalySignalType.VELOCITY_ENTROPY_SPIKE)
+            risk_score += 45 if sensitivity == MonitoringSensitivity.MAXIMUM else 30
+            if len(unique_files) >= 2:
+                risk_score += 20
+
+        if not signals:
+            return
+
+        # Signal 2: Process-Folder affinity mismatch
+        proc_info = identify_suspect_process(target_path, allowed_procs)
+        if proc_info.name != "unknown" and proc_info.name not in allowed_procs:
+            signals.append(AnomalySignalType.PROCESS_FOLDER_MISMATCH)
+            risk_score += 25
+
+        risk_score = min(100, risk_score)
+
+        # Tier 1 MAXIMUM sensitivity escalation:
+        # - Stage 2 Kill Switch + Stage 3 CoW Recovery on high-confidence Canary OR multi-signal explosion
+        # - Stage 1 SIGSTOP Pause on single high-risk suspicion or low-entropy Canary touch (safe against false positives)
+        kill_threshold = 80 if sensitivity == MonitoringSensitivity.MAXIMUM else 90
+        pause_threshold = 50 if sensitivity == MonitoringSensitivity.MAXIMUM else 65
+
+        if canary_hit and not canary_high_confidence and entropy < HIGH_ENTROPY_THRESHOLD:
+            risk_score = min(risk_score, kill_threshold - 5)
+
+        affected_paths = list(unique_files)
+        if target_path not in affected_paths:
+            affected_paths.append(target_path)
+
+        if risk_score >= kill_threshold or canary_high_confidence:
+            # Stage 1 immediate freeze first to halt in-flight I/O, then Stage 2 Kill + Stage 3 CoW Recovery
+            if proc_info.pid and proc_info.pid not in self.handled_pids:
+                self.responder.pause_process(proc_info.pid)
+                kill_note = self.responder.kill_process(proc_info.pid)
+                self.handled_pids.add(proc_info.pid)
+            else:
+                kill_note = self.responder.kill_process(proc_info.pid)
+
+            self._suppress_until = time.time() + 1.5
+            recovered = self.responder.recover_files(affected_paths)
+            stage = ResponseStage.STAGE_3_RECOVER if recovered else ResponseStage.STAGE_2_KILL
+            action_desc = f"{kill_note}; CoW local recovery restored {len(recovered)} file(s)"
+            event = AnomalyEvent(
+                host=self.host_name,
+                target_path=str(target_path),
+                folder_tier=tier,
+                signals=signals,
+                process_pid=proc_info.pid,
+                process_name=proc_info.name,
+                process_cmdline=proc_info.cmdline,
+                shannon_entropy=entropy,
+                modified_file_count=len(unique_files),
+                window_seconds=round(now - window[0][0], 2) if window else 0.0,
+                cold_file_age_days=cold_age,
+                canary_triggered=canary_hit,
+                risk_score=risk_score,
+                stage=stage,
+                action_taken=action_desc,
+                dry_run=self.responder.dry_run,
+                recoverable_files=recovered,
+            )
+            self._record_event(event)
+            window.clear()
+        elif risk_score >= pause_threshold:
+            if proc_info.pid and proc_info.pid in self.handled_pids:
+                return
+            pause_note = self.responder.pause_process(proc_info.pid)
+            if proc_info.pid:
+                self.handled_pids.add(proc_info.pid)
+            event = AnomalyEvent(
+                host=self.host_name,
+                target_path=str(target_path),
+                folder_tier=tier,
+                signals=signals,
+                process_pid=proc_info.pid,
+                process_name=proc_info.name,
+                process_cmdline=proc_info.cmdline,
+                shannon_entropy=entropy,
+                modified_file_count=len(unique_files),
+                window_seconds=round(now - window[0][0], 2) if window else 0.0,
+                cold_file_age_days=cold_age,
+                canary_triggered=canary_hit,
+                risk_score=risk_score,
+                stage=ResponseStage.STAGE_1_PAUSE,
+                action_taken=pause_note,
+                dry_run=self.responder.dry_run,
+                recoverable_files=[str(p) for p in affected_paths],
+            )
+            self._record_event(event)
+
+    def on_modified(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._evaluate_path(Path(str(event.src_path)))
+
+    def on_created(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._evaluate_path(Path(str(event.src_path)))
+
+    def on_moved(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            src_is_canary = self.cow_manager.is_canary(Path(str(event.src_path)))
+            self._evaluate_path(Path(str(event.dest_path)), canary_renamed=src_is_canary)
+
+    def on_deleted(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._evaluate_path(Path(str(event.src_path)), deleted=True)
+
+
+def load_tier_map(policy_file: Optional[Path]) -> Dict[str, FolderTier]:
+    """Load Module 1 FolderTier policy so Tier 1 folders get MAXIMUM sensitivity."""
+    if not policy_file or not policy_file.exists():
+        return {}
+    raw = json.loads(policy_file.read_text(encoding="utf-8"))
+    tiers = [FolderTier.model_validate(item) for item in raw]
+    return {t.folder_path: t for t in tiers}
+
+
+def run_daemon(
+    watch_root: Path,
+    policy_file: Optional[Path],
+    shadow_root: Path,
+    events_log: Path,
+    dry_run: bool,
+    duration_seconds: float = 0.0,
+) -> int:
+    """Start real-time watchdog daemon with CoW baseline and 3-stage response."""
+    tier_map = load_tier_map(policy_file)
+    tier1_folders = {
+        path for path, ft in tier_map.items() if ft.tier == TierLevel.TIER_1_CRITICAL
+    }
+    if not tier1_folders:
+        tier1_folders = {"/01_납품도면_최종", "/02_회계_ERP백업"}
+
+    cow = CoWShadowManager(watch_root=watch_root, shadow_root=shadow_root)
+    indexed = cow.build_baseline_and_plant_canaries(tier1_folders=tier1_folders)
+
+    responder = AutomatedResponder(dry_run=dry_run, cow_manager=cow)
+    handler = AnomalyDetectorHandler(
+        watch_root=watch_root,
+        cow_manager=cow,
+        responder=responder,
+        tier_map=tier_map,
+        events_log_path=events_log,
+    )
+
+    observer = Observer()
+    observer.schedule(handler, str(watch_root), recursive=True)
+    observer.start()
+
+    print(
+        f"[endpoint-daemon] Online | watch={watch_root} | indexed={indexed} files | "
+        f"tier1={sorted(tier1_folders)} | dry_run={dry_run} | pid={os.getpid()}",
+        flush=True,
+    )
+
+    stop_requested = False
+
+    def _stop(_signum: int, _frame: object) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    start_ts = time.time()
+    try:
+        while not stop_requested:
+            time.sleep(0.1)
+            if duration_seconds > 0 and (time.time() - start_ts) >= duration_seconds:
+                break
+    finally:
+        observer.stop()
+        observer.join(timeout=3.0)
+        print(
+            f"[endpoint-daemon] Stopped cleanly. Emitted {len(handler.emitted_events)} event(s).",
+            flush=True,
+        )
+    return 0
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="SME Immune System Module 3 Endpoint Daemon")
+    parser.add_argument("--watch-root", default="/mnt/nas_share")
+    parser.add_argument("--policy-file", default="/app/tier_policy.json")
+    parser.add_argument("--shadow-root", default="/var/lib/sme-daemon/cow_shadow")
+    parser.add_argument("--events-log", default="/var/lib/sme-daemon/events.jsonl")
+    parser.add_argument(
+        "--live-sandbox",
+        action="store_true",
+        help="Disable DRY_RUN inside isolated sandbox to execute real SIGSTOP/SIGKILL + CoW recovery.",
+    )
+    parser.add_argument(
+        "--duration",
+        type=float,
+        default=0.0,
+        help="Optional run duration in seconds (0 = run until SIGTERM/SIGINT).",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    env_dry_run = os.environ.get("DRY_RUN", "true").lower() != "false"
+    dry_run = False if args.live_sandbox else env_dry_run
+    policy_path = Path(args.policy_file) if args.policy_file else None
+    return run_daemon(
+        watch_root=Path(args.watch_root),
+        policy_file=policy_path,
+        shadow_root=Path(args.shadow_root),
+        events_log=Path(args.events_log),
+        dry_run=dry_run,
+        duration_seconds=args.duration,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

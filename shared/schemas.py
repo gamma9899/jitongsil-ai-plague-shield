@@ -1,0 +1,348 @@
+"""Common Pydantic v2 schemas shared across all SME Immune System modules.
+
+Design invariants enforced at schema level:
+1. Metadata-only AI input: FolderMetadataSummary carries zero file-body bytes.
+2. Hardcoded OT safety guardrail: Any asset exposing industrial ports (e.g. Modbus 502)
+   or classified as OT/PLC is automatically locked to passive_only=True.
+3. Strict structured outputs: TranslatedReport restricts outputs to 3-line Korean
+   summaries and pre-verified safe playbook actions to prevent LLM hallucination.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Dict, List, Literal, Optional
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# Hardcoded industrial/OT ports that must NEVER receive active exploit/stress packets.
+OT_PROTECTED_PORTS: frozenset[int] = frozenset(
+    {
+        102,    # Siemens S7comm / ISO-TSAP
+        502,    # Modbus TCP
+        1911,   # Niagara Fox
+        2222,   # EtherNet/IP implicit
+        2404,   # IEC 60870-5-104
+        4840,   # OPC UA
+        20000,  # DNP3
+        44818,  # EtherNet/IP explicit
+        47808,  # BACnet
+    }
+)
+
+
+def utc_now() -> datetime:
+    """Return current UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+def new_id(prefix: str) -> str:
+    """Generate a compact prefixed unique identifier."""
+    return f"{prefix}_{uuid4().hex[:12]}"
+
+
+class SeverityLevel(str, Enum):
+    """Unified severity scale across detection, pentesting, and reporting."""
+
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+    INFO = "info"
+
+
+class AssetType(str, Enum):
+    """Automatically inferred device category on the SME LAN."""
+
+    NAS = "nas"
+    WORKSTATION = "workstation"
+    OT_PLC = "ot_plc"
+    BACKUP_VAULT = "backup_vault"
+    ROUTER = "router"
+    PRINTER_IOT = "printer_iot"
+    UNKNOWN = "unknown"
+
+
+class TierLevel(int, Enum):
+    """Business value tier for backup allocation and monitoring sensitivity."""
+
+    TIER_1_CRITICAL = 1   # Survival-critical (CAD drawings, accounting/ERP DB)
+    TIER_2_IMPORTANT = 2  # Operational value (contracts, working docs)
+    TIER_3_GENERAL = 3    # Nice-to-have / low value density (large media)
+    TIER_4_EXCLUDE = 4    # Disposable / regenerable (downloads, installers, tmp)
+
+
+class MonitoringSensitivity(str, Enum):
+    """Endpoint daemon detection sensitivity tied to FolderTier."""
+
+    MAXIMUM = "maximum"
+    HIGH = "high"
+    NORMAL = "normal"
+    LOW = "low"
+
+
+class AnomalySignalType(str, Enum):
+    """The 4 lightweight rule/statistical anomaly signals in Module 3."""
+
+    COLD_FILE_TAMPER = "cold_file_tamper"
+    PROCESS_FOLDER_MISMATCH = "process_folder_mismatch"
+    VELOCITY_ENTROPY_SPIKE = "velocity_entropy_spike"
+    UNKNOWN_SMB_OR_CANARY = "unknown_smb_or_canary"
+
+
+class ResponseStage(str, Enum):
+    """3-stage automated response executed BEFORE notifying the user."""
+
+    STAGE_1_PAUSE = "stage_1_pause"
+    STAGE_2_KILL = "stage_2_kill"
+    STAGE_3_RECOVER = "stage_3_recover"
+
+
+class CheckMode(str, Enum):
+    """Allowed assessment execution modes for Module 2 (red_blue_loop)."""
+
+    PASSIVE_CHECK = "passive_check"
+    NON_DESTRUCTIVE_TEMPLATE = "non_destructive_template"
+
+
+class PlaybookActionType(str, Enum):
+    """Pre-verified safe playbook buttons exposed to non-expert owners."""
+
+    RESUME_PROCESS = "resume_process"
+    TERMINATE_AND_RECOVER = "terminate_and_recover"
+    AUTO_REMEDIATE_HOLE = "auto_remediate_hole"
+    ROLLBACK_REMEDIATION = "rollback_remediation"
+    ACKNOWLEDGE_ONLY = "acknowledge_only"
+
+
+class AssetNode(BaseModel):
+    """Network asset discovered automatically by Module 2 (no manual asset map)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: str = Field(default_factory=lambda: new_id("asset"))
+    ip_address: str = Field(..., description="IPv4 address inside the LAN/sandbox")
+    hostname: str = Field(default="unknown", description="Resolved or inferred hostname")
+    mac_address: Optional[str] = Field(default=None)
+    open_ports: List[int] = Field(default_factory=list)
+    services: Dict[int, str] = Field(
+        default_factory=dict,
+        description="Mapping of port number to detected service banner/name",
+    )
+    os_fingerprint: str = Field(default="unknown")
+    asset_type: AssetType = Field(default=AssetType.UNKNOWN)
+    is_ot_device: bool = Field(
+        default=False,
+        description="True when industrial protocol or legacy factory equipment is detected",
+    )
+    passive_only: bool = Field(
+        default=False,
+        description="Hardcoded guardrail: disables all active scan/attack templates",
+    )
+    ot_guardrail_reason: Optional[str] = Field(default=None)
+    discovered_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="after")
+    def enforce_ot_guardrail(self) -> AssetNode:
+        """Hardcode OT protection: Modbus 502 or OT devices can NEVER be actively attacked."""
+        ot_ports_hit = sorted(set(self.open_ports).intersection(OT_PROTECTED_PORTS))
+        hostname_lower = self.hostname.lower()
+        looks_like_ot = (
+            self.asset_type == AssetType.OT_PLC
+            or bool(ot_ports_hit)
+            or any(token in hostname_lower for token in ("plc", "scada", "hmi", "modbus", "ot-"))
+        )
+        if looks_like_ot:
+            self.is_ot_device = True
+            self.passive_only = True
+            if self.asset_type == AssetType.UNKNOWN:
+                self.asset_type = AssetType.OT_PLC
+            if not self.ot_guardrail_reason:
+                port_desc = f"OT ports {ot_ports_hit}" if ot_ports_hit else "OT asset classification"
+                self.ot_guardrail_reason = (
+                    f"Hardcoded OT guardrail active ({port_desc}): active scan/attack blocked; "
+                    "passive check only."
+                )
+        return self
+
+
+class FolderMetadataSummary(BaseModel):
+    """Metadata-only folder summary passed to Module 1 (zero file-body bytes)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    folder_path: str = Field(..., description="Relative or mount path of the folder")
+    file_count: int = Field(..., ge=0)
+    total_size_bytes: int = Field(..., ge=0)
+    extension_counts: Dict[str, int] = Field(default_factory=dict)
+    sample_filenames: List[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Up to 20 representative filenames (never file contents)",
+    )
+    oldest_mtime_days: int = Field(default=0, ge=0)
+    newest_mtime_days: int = Field(default=0, ge=0)
+    shared_reference_count: int = Field(
+        default=1,
+        ge=0,
+        description="Number of hosts/services/shares referencing this folder",
+    )
+
+
+class FolderTier(BaseModel):
+    """Module 1 output: 5-criteria business value tier and knapsack backup allocation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    folder_path: str
+    tier: TierLevel
+    business_criticality_score: int = Field(..., ge=0, le=100)
+    irreplaceability_score: int = Field(..., ge=0, le=100)
+    lifecycle_signal_score: int = Field(..., ge=0, le=100)
+    value_density_score: int = Field(..., ge=0, le=100)
+    reference_centrality_score: int = Field(..., ge=0, le=100)
+    composite_score: float = Field(..., ge=0.0, le=100.0)
+    total_size_bytes: int = Field(..., ge=0)
+    file_count: int = Field(..., ge=0)
+    oldest_mtime_days: int = Field(default=0, ge=0)
+    backup_included: bool = Field(
+        default=False,
+        description="Selected by knapsack allocator within vault disk budget",
+    )
+    allocated_backup_bytes: int = Field(default=0, ge=0)
+    monitoring_sensitivity: MonitoringSensitivity = Field(
+        default=MonitoringSensitivity.NORMAL,
+        description="Automatically escalated to MAXIMUM for Tier 1 folders",
+    )
+    rationale_ko: str = Field(
+        ...,
+        description="Concise Korean explanation for the owner's 1-minute confirmation",
+    )
+    user_confirmed: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def sync_tier_monitoring_sensitivity(self) -> FolderTier:
+        """Guarantee Tier 1 folders always receive MAXIMUM endpoint monitoring sensitivity."""
+        if self.tier == TierLevel.TIER_1_CRITICAL:
+            self.monitoring_sensitivity = MonitoringSensitivity.MAXIMUM
+        elif self.tier == TierLevel.TIER_2_IMPORTANT and (
+            self.monitoring_sensitivity == MonitoringSensitivity.LOW
+        ):
+            self.monitoring_sensitivity = MonitoringSensitivity.HIGH
+        return self
+
+
+class AnomalyEvent(BaseModel):
+    """Module 3 output: Real-time anomaly detection and automated Pause/Kill/Recover record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(default_factory=lambda: new_id("evt"))
+    timestamp: datetime = Field(default_factory=utc_now)
+    host: str = Field(..., description="Affected endpoint or NAS hostname")
+    target_path: str = Field(..., description="Folder or file path under attack")
+    folder_tier: TierLevel = Field(default=TierLevel.TIER_3_GENERAL)
+    signals: List[AnomalySignalType] = Field(..., min_length=1)
+    process_pid: Optional[int] = Field(default=None)
+    process_name: str = Field(default="unknown")
+    process_cmdline: str = Field(default="")
+    source_ip: Optional[str] = Field(default=None)
+    shannon_entropy: Optional[float] = Field(default=None, ge=0.0, le=8.0)
+    modified_file_count: int = Field(default=0, ge=0)
+    window_seconds: float = Field(default=0.0, ge=0.0)
+    cold_file_age_days: Optional[int] = Field(default=None, ge=0)
+    canary_triggered: bool = Field(default=False)
+    risk_score: int = Field(..., ge=0, le=100)
+    stage: ResponseStage
+    action_taken: str = Field(
+        ...,
+        description="Concrete automated action already executed (e.g. SIGSTOP + SMB block)",
+    )
+    dry_run: bool = Field(default=True)
+    recoverable_files: List[str] = Field(default_factory=list)
+    smb_session_quarantined: bool = Field(default=False)
+
+
+class PentestFinding(BaseModel):
+    """Module 2 output: Non-destructive Red/Blue finding and automated remediation state."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    finding_id: str = Field(default_factory=lambda: new_id("find"))
+    timestamp: datetime = Field(default_factory=utc_now)
+    target_asset_ip: str
+    target_hostname: str = Field(default="unknown")
+    target_asset_type: AssetType = Field(default=AssetType.UNKNOWN)
+    check_mode: CheckMode
+    template_id: str = Field(
+        ...,
+        description="Verified open-source template ID (Nmap/Nuclei/WeakCred/SelfTest)",
+    )
+    title: str
+    severity: SeverityLevel
+    attack_path: List[str] = Field(
+        default_factory=list,
+        description="Ordered steps proving reachability (e.g. LAN -> weak SMB -> Tier 1)",
+    )
+    reaches_tier1: bool = Field(default=False)
+    tier1_paths_exposed: List[str] = Field(default_factory=list)
+    remediation_script_id: Optional[str] = Field(default=None)
+    remediation_preview_ko: Optional[str] = Field(default=None)
+    remediation_applied: bool = Field(default=False)
+    verified_fixed: bool = Field(default=False)
+    rollback_available: bool = Field(default=False)
+    ot_guardrail_skipped: bool = Field(
+        default=False,
+        description="True when active checks were intentionally skipped to protect OT equipment",
+    )
+
+    @model_validator(mode="after")
+    def enforce_ot_passive_finding(self) -> PentestFinding:
+        """Prevent recording non-passive active templates against OT/PLC assets."""
+        if self.target_asset_type == AssetType.OT_PLC and (
+            self.check_mode != CheckMode.PASSIVE_CHECK
+        ):
+            raise ValueError(
+                "OT/PLC assets only permit CheckMode.PASSIVE_CHECK due to hardcoded OT guardrail."
+            )
+        return self
+
+
+class PlaybookButton(BaseModel):
+    """Single safe one-click action button rendered in the owner dashboard."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: PlaybookActionType
+    label_ko: str = Field(..., min_length=2, max_length=40)
+    description_ko: str = Field(..., min_length=4, max_length=200)
+    requires_confirmation: bool = Field(default=False)
+
+
+class TranslatedReport(BaseModel):
+    """Module 4 output: Strict Pydantic Structured Output for non-expert owners."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    report_id: str = Field(default_factory=lambda: new_id("rpt"))
+    created_at: datetime = Field(default_factory=utc_now)
+    source_type: Literal["anomaly_event", "pentest_finding"]
+    source_id: str
+    severity: SeverityLevel
+    headline: str = Field(..., min_length=4, max_length=120)
+    what_happened_ko: str = Field(
+        ...,
+        description="1줄 요약: 무슨 일이 발생했는지 (전문 용어 배제)",
+    )
+    business_impact_ko: str = Field(
+        ...,
+        description="2줄 요약: 방치했을 경우 회사에 생길 사업 피해",
+    )
+    current_status_ko: str = Field(
+        ...,
+        description="3줄 요약: 시스템이 이미 완료한 자동 차단/점검 조치",
+    )
+    recommended_playbooks: List[PlaybookButton] = Field(..., min_length=1, max_length=4)
+    generated_by: Literal["llm", "mock", "static_fallback"] = Field(default="static_fallback")

@@ -1,0 +1,12 @@
+[project]
+name = "sme-immune-system"
+version = "0.1.0"
+description = "Open-source AI immune security appliance for SMEs and factories: metadata-only triage, inbound-blocked Pull Restic vault, OT-safe Red/Blue loop, and plain-Korean reports."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "core-agents", "endpoint-daemon"]
+addopts = "-ra"

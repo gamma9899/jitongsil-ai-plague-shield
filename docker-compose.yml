@@ -1,0 +1,30 @@
+name: sme-immune-system
+
+include:
+  - sandbox/docker-compose.yml
+
+services:
+  sme-dashboard:
+    build:
+      context: .
+      dockerfile: core-agents/Dockerfile
+    container_name: sme-dashboard
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - DRY_RUN=${DRY_RUN:-true}
+      - LLM_PROVIDER=${LLM_PROVIDER:-ollama}
+      - LLM_MOCK_MODE=${LLM_MOCK_MODE:-true}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen2.5:7b-instruct}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+    volumes:
+      # Localhost-only sandbox demo orchestration; see SECURITY.md before any production deployment.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      victim-nas:
+        condition: service_healthy
+      backup-vault:
+        condition: service_healthy
+    restart: unless-stopped
