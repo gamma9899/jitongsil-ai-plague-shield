@@ -94,6 +94,10 @@ class AutomatedResponder:
             return f"[DRY-RUN] Would send SIGKILL to PID {pid} + isolate endpoint network adapter"
         try:
             os.kill(pid, signal.SIGKILL)
+            try:
+                psutil.Process(pid).wait(timeout=0.5)
+            except (psutil.NoSuchProcess, psutil.TimeoutExpired):
+                pass
             self.paused_pids.discard(pid)
             self.killed_pids.add(pid)
             return f"SIGKILL terminated PID {pid} in <0.1s + endpoint SMB/network quarantined"

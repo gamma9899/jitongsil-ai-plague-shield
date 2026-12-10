@@ -101,7 +101,9 @@ class CoWShadowManager:
 
             for dirpath, _dirnames, filenames in os.walk(entry):
                 for fname in filenames:
-                    if fname.startswith("."):
+                    if fname.startswith(".") or fname.endswith(
+                        (".sim_locked", ".locked", ".enc", ".crypt")
+                    ):
                         continue
                     fpath = (Path(dirpath) / fname).resolve()
                     try:
@@ -152,14 +154,13 @@ class CoWShadowManager:
     def lookup_baseline(self, path: Path) -> Optional[FileBaseline]:
         """Lookup original baseline even if ransomware appended an extension (e.g. .sim_locked)."""
         key = str(path.resolve())
-        if key in self.baselines:
-            return self.baselines[key]
-        # Check if an appended suffix was added to a known baseline filename
         for suffix in (".sim_locked", ".locked", ".enc", ".crypt"):
             if key.endswith(suffix):
                 orig_key = key[: -len(suffix)]
                 if orig_key in self.baselines:
                     return self.baselines[orig_key]
+        if key in self.baselines:
+            return self.baselines[key]
         return None
 
     def recover_local_files(self, affected_paths: List[Path]) -> List[str]:
@@ -178,12 +179,19 @@ class CoWShadowManager:
                 continue
             seen_originals.add(orig_str)
 
-            # Remove renamed encrypted artifact (e.g. file.dwg.sim_locked)
+            # Remove renamed encrypted artifacts (e.g. file.dwg.sim_locked)
             if resolved != baseline.path and resolved.exists():
                 try:
                     resolved.unlink()
                 except OSError:
                     pass
+            for suffix in (".sim_locked", ".locked", ".enc", ".crypt"):
+                artifact = baseline.path.with_name(baseline.path.name + suffix)
+                if artifact.exists():
+                    try:
+                        artifact.unlink()
+                    except OSError:
+                        pass
 
             # Restore clean original file and preserve original cold-file timestamps
             baseline.path.parent.mkdir(parents=True, exist_ok=True)

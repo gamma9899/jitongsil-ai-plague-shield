@@ -1,11 +1,13 @@
 """Shared Pydantic v2 schemas for the SME Immune System."""
 
 from shared.schemas import (
+    AdaptiveScenario,
     AnomalyEvent,
     AnomalySignalType,
     AssetNode,
     AssetType,
     CheckMode,
+    CompanyAdaptiveProfile,
     FolderMetadataSummary,
     FolderTier,
     MonitoringSensitivity,
@@ -19,11 +21,13 @@ from shared.schemas import (
 )
 
 __all__ = [
+    "AdaptiveScenario",
     "AnomalyEvent",
     "AnomalySignalType",
     "AssetNode",
     "AssetType",
     "CheckMode",
+    "CompanyAdaptiveProfile",
     "FolderMetadataSummary",
     "FolderTier",
     "MonitoringSensitivity",

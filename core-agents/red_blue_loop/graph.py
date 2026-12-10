@@ -19,7 +19,13 @@ from red_blue_loop.orchestrator import (
     enforce_ot_guardrail,
     run_non_destructive_checks,
 )
-from shared.schemas import AssetNode, FolderTier, PentestFinding, TranslatedReport
+from shared.schemas import (
+    AssetNode,
+    CompanyAdaptiveProfile,
+    FolderTier,
+    PentestFinding,
+    TranslatedReport,
+)
 from translator import translate_pentest_finding
 
 
@@ -39,6 +45,8 @@ class RedBlueState(TypedDict, total=False):
     tiers: List[FolderTier]
     auto_remediate: bool
     dry_run: bool
+    pre_discovered_assets: Optional[List[AssetNode]]
+    adaptive_profile: Optional[CompanyAdaptiveProfile]
     assets: List[AssetNode]
     active_targets: List[AssetNode]
     ot_protected_assets: List[AssetNode]
@@ -53,6 +61,9 @@ def build_red_blue_graph(llm_factory: Optional[LLMFactory] = None):
     factory = llm_factory or LLMFactory()
 
     def node_discover(state: RedBlueState) -> RedBlueState:
+        pre_assets = state.get("pre_discovered_assets")
+        if pre_assets:
+            return {"assets": pre_assets}
         assets = discover_sandbox_assets()
         return {"assets": assets}
 
@@ -72,7 +83,15 @@ def build_red_blue_graph(llm_factory: Optional[LLMFactory] = None):
 
     def node_llm_synthesis(state: RedBlueState) -> RedBlueState:
         findings = state.get("findings", [])
+        profile = state.get("adaptive_profile")
+        industry_prefix = (
+            f"[{profile.inferred_industry}] " if profile and profile.inferred_industry else ""
+        )
         compressed: Dict[str, Any] = {
+            "inferred_industry": profile.inferred_industry if profile else None,
+            "tailored_scenarios": (
+                [s.template_id for s in profile.tailored_scenarios] if profile else []
+            ),
             "asset_count": len(state.get("assets", [])),
             "ot_protected_count": len(state.get("ot_protected_assets", [])),
             "findings": [
@@ -94,7 +113,7 @@ def build_red_blue_graph(llm_factory: Optional[LLMFactory] = None):
                 return RedBlueSummary(
                     posture_grade="위험 (즉시 치료 권장)",
                     executive_summary_ko=(
-                        f"사내망 자산 {len(state.get('assets', []))}대 점검 완료: "
+                        f"{industry_prefix}사내망 자산 {len(state.get('assets', []))}대 맞춤형 점검 완료: "
                         f"공장 OT 설비 {len(state.get('ot_protected_assets', []))}대는 안전 보호했고, "
                         f"핵심 Tier 1 자산에 도달 가능한 취약점 {len(tier1_exposed)}건을 발견했습니다."
                     ),
@@ -103,7 +122,7 @@ def build_red_blue_graph(llm_factory: Optional[LLMFactory] = None):
             return RedBlueSummary(
                 posture_grade="안전 (양호)",
                 executive_summary_ko=(
-                    f"사내망 자산 {len(state.get('assets', []))}대 점검 완료: "
+                    f"{industry_prefix}사내망 자산 {len(state.get('assets', []))}대 맞춤형 점검 완료: "
                     "핵심 Tier 1 노출 경로가 없으며 백업 금고와 OT 설비가 모두 안전하게 보호 중입니다."
                 ),
                 highest_risk_path_ko="외부/내부에서 Tier 1 핵심 폴더로 도달 가능한 미조치 경로 없음",
@@ -163,6 +182,8 @@ def run_red_blue_cycle(
     auto_remediate: bool = False,
     dry_run: bool = True,
     llm_factory: Optional[LLMFactory] = None,
+    pre_discovered_assets: Optional[List[AssetNode]] = None,
+    adaptive_profile: Optional[CompanyAdaptiveProfile] = None,
 ) -> RedBlueState:
     """Execute one full LangGraph Red/Blue security assessment cycle."""
     app = build_red_blue_graph(llm_factory=llm_factory)
@@ -170,5 +191,7 @@ def run_red_blue_cycle(
         "tiers": tiers or [],
         "auto_remediate": auto_remediate,
         "dry_run": dry_run,
+        "pre_discovered_assets": pre_discovered_assets,
+        "adaptive_profile": adaptive_profile,
     }
     return app.invoke(initial_state)

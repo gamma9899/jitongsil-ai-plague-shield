@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import json
 import os
 import subprocess
@@ -9,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,9 +22,15 @@ for path_str in (str(REPO_ROOT), str(CORE_AGENTS_DIR), str(ENDPOINT_DAEMON_DIR))
     if path_str not in sys.path:
         sys.path.insert(0, path_str)
 
+from command_center import (  # noqa: E402
+    CommandCenterResult,
+    infer_company_profile,
+    run_adaptive_bootstrap,
+)
 from llm_factory import LLMFactory  # noqa: E402
 from red_blue_loop import (  # noqa: E402
     apply_blue_remediation,
+    discover_sandbox_assets,
     get_remediation_details,
     rollback_blue_remediation,
     run_red_blue_cycle,
@@ -32,6 +39,7 @@ from red_blue_loop.orchestrator import rollback_sandbox_nas_weak_password  # noq
 from shared.schemas import (  # noqa: E402
     AnomalyEvent,
     AssetNode,
+    CompanyAdaptiveProfile,
     FolderMetadataSummary,
     FolderTier,
     PentestFinding,
@@ -54,8 +62,16 @@ DASHBOARD_DIST = REPO_ROOT / "dashboard" / "dist"
 class TriageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    industry: str = Field(default="정밀금형 제조업")
-    core_assets: str = Field(default="고객 납품용 CAD 도면(.dwg), ERP 회계/매출 DB 백업(.bak, .xlsx)")
+    industry: str = Field(default="")
+    core_assets: str = Field(default="")
+    max_disk_mb: int = Field(default=20, ge=1, le=102400)
+
+
+class BootstrapRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    industry: Optional[str] = Field(default=None)
+    core_assets: Optional[str] = Field(default=None)
     max_disk_mb: int = Field(default=20, ge=1, le=102400)
 
 
@@ -95,14 +111,30 @@ class SystemState:
         self.last_backup: Optional[Dict[str, Any]] = None
         self.last_remediation_notice: Optional[Dict[str, Any]] = None
         self.smb_quarantine_log: List[Dict[str, Any]] = []
+        self.adaptive_profile: Optional[CompanyAdaptiveProfile] = None
+        self.bootstrap_completed: bool = False
+        self.bootstrap_log: List[str] = []
 
 
 state = SystemState()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Run zero-click adaptive Command Center profiling on API startup if enabled."""
+    if os.environ.get("AUTO_BOOTSTRAP_ON_START", "true").lower() == "true":
+        try:
+            _execute_command_center_bootstrap()
+        except Exception as exc:  # pragma: no cover - safe startup fallback
+            state.bootstrap_log = [f"Startup auto-bootstrap deferred: {exc}"]
+    yield
+
 
 app = FastAPI(
     title="SME Immune System API",
     version="0.1.0",
     description="중소기업·공장용 오픈소스 AI 면역 보안 체계 통합 API",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -199,6 +231,46 @@ def _get_sandbox_containers() -> List[Dict[str, str]]:
     return containers
 
 
+def _execute_command_center_bootstrap(
+    req: Optional[BootstrapRequest] = None,
+) -> CommandCenterResult:
+    """Discover assets & NAS metadata (0 file bytes), infer profile, triage, and diagnose."""
+    cfg = req or BootstrapRequest()
+    assets = discover_sandbox_assets()
+    summaries = _collect_live_nas_metadata()
+    has_override = bool((cfg.industry or "").strip() or (cfg.core_assets or "").strip())
+    user_override = (
+        BusinessProfile(
+            industry=(cfg.industry or "").strip(),
+            core_assets=(cfg.core_assets or "").strip(),
+        )
+        if has_override
+        else None
+    )
+
+    cc_res = run_adaptive_bootstrap(
+        summaries=summaries,
+        assets=assets,
+        max_disk_bytes=cfg.max_disk_mb * 1024 * 1024,
+        user_override=user_override,
+        llm_factory=state.llm_factory,
+        run_red_blue=True,
+    )
+    state.adaptive_profile = cc_res.profile
+    state.tiers = cc_res.tiers
+    state.assets = cc_res.assets
+    state.findings = cc_res.findings
+    state.reports = cc_res.reports[-20:]
+    state.bootstrap_completed = True
+    state.bootstrap_log = cc_res.bootstrap_log
+
+    # Persist auto-profiled policy (owner_confirmed=False) so Pull backup is ready immediately.
+    confirm_and_save_policy(state.tiers, POLICY_PATH, owner_confirmed=False)
+    _docker_cmd(["cp", str(POLICY_PATH), "sme-backup-vault:/vault/tier_policy.json"])
+    _docker_cmd(["cp", str(POLICY_PATH), "sme-victim-pc:/app/tier_policy.json"])
+    return cc_res
+
+
 @app.get("/api/status")
 def get_status() -> Dict[str, Any]:
     """Return unified vaccine-style shield status, sandbox health, and LLM cost metrics."""
@@ -215,6 +287,11 @@ def get_status() -> Dict[str, Any]:
             if open_critical
             else "우리 회사 핵심 도면·회계 자산이 24시간 안전하게 보호 중입니다"
         ),
+        "bootstrap_completed": state.bootstrap_completed,
+        "adaptive_profile": (
+            state.adaptive_profile.model_dump(mode="json") if state.adaptive_profile else None
+        ),
+        "bootstrap_log": state.bootstrap_log,
         "sandbox_containers": containers,
         "tier_policy_count": len(state.tiers),
         "tier1_count": sum(1 for t in state.tiers if t.tier.value == 1),
@@ -237,11 +314,46 @@ def get_status() -> Dict[str, Any]:
     }
 
 
+@app.post("/api/command-center/bootstrap")
+def run_command_center_bootstrap(
+    req: BootstrapRequest = Body(default_factory=BootstrapRequest),
+) -> Dict[str, Any]:
+    """Zero-click adaptive Command Center profiling + triage + tailored Red/Blue check."""
+    cc_res = _execute_command_center_bootstrap(req)
+    return {
+        "bootstrap_completed": True,
+        "profile": cc_res.profile.model_dump(mode="json"),
+        "tiers": [t.model_dump(mode="json") for t in cc_res.tiers],
+        "assets": [a.model_dump(mode="json") for a in cc_res.assets],
+        "findings": [f.model_dump(mode="json") for f in cc_res.findings],
+        "reports": [r.model_dump(mode="json") for r in cc_res.reports],
+        "bootstrap_log": cc_res.bootstrap_log,
+        "message_ko": cc_res.profile.summary_ko,
+    }
+
+
 @app.post("/api/triage/run")
 def run_value_triage(req: TriageRequest) -> Dict[str, Any]:
     """Module 1: Scan NAS metadata (0 file bytes) and classify Tier 1~4 + knapsack budget."""
     summaries = _collect_live_nas_metadata()
-    profile = BusinessProfile(industry=req.industry, core_assets=req.core_assets)
+    if req.industry.strip() or req.core_assets.strip():
+        override = BusinessProfile(industry=req.industry.strip(), core_assets=req.core_assets.strip())
+    else:
+        override = None
+
+    inferred, _ = infer_company_profile(
+        summaries=summaries,
+        assets=state.assets,
+        user_override=override,
+        llm_factory=state.llm_factory,
+    )
+    state.adaptive_profile = inferred
+    profile = BusinessProfile(
+        industry=inferred.inferred_industry,
+        core_assets=inferred.inferred_core_assets,
+        custom_extensions=inferred.detected_critical_extensions,
+        custom_keywords=inferred.detected_domain_keywords,
+    )
     result, source = classify_folders(
         summaries=summaries,
         profile=profile,
@@ -253,6 +365,7 @@ def run_value_triage(req: TriageRequest) -> Dict[str, Any]:
         "generated_by": source,
         "summary_ko": result.summary_ko,
         "tiers": [t.model_dump(mode="json") for t in result.tiers],
+        "profile": inferred.model_dump(mode="json"),
     }
 
 
@@ -304,6 +417,7 @@ def run_red_blue(req: RedBlueRequest) -> Dict[str, Any]:
         auto_remediate=req.auto_remediate,
         dry_run=not req.live_sandbox,
         llm_factory=state.llm_factory,
+        adaptive_profile=state.adaptive_profile,
     )
     state.assets = result.get("assets", [])
     state.findings = result.get("findings", [])
@@ -324,6 +438,20 @@ def simulate_sandbox_ransomware() -> Dict[str, Any]:
     if POLICY_PATH.exists():
         _docker_cmd(["cp", str(POLICY_PATH), "sme-victim-pc:/app/tier_policy.json"])
 
+    # Clean up any leftover simulation artifacts and restore pristine cold test files
+    _docker_cmd(
+        [
+            "exec",
+            "-e",
+            "FORCE_RESET_NAS=true",
+            "sme-victim-nas",
+            "bash",
+            "-c",
+            "rm -f /share/01_납품도면_최종/*.sim_locked && python3 /opt/nas/init_nas.py >/dev/null",
+        ],
+        timeout=15.0,
+    )
+
     test_script = """
 set -e
 rm -f /var/lib/sme-daemon/events.jsonl
@@ -339,10 +467,27 @@ sleep 1.8
 set +e
 python3 -u /app/mock_ransomware.py \
     --target /mnt/nas_share/01_납품도면_최종 \
-    --execute --force-sandbox --count 20 --delay 0.35 > /tmp/api_ransom.log 2>&1
-REXIT=$?
+    --execute --force-sandbox --count 20 --delay 0.35 > /tmp/api_ransom.log 2>&1 &
+RPID=$!
+WAIT_TICKS=0
+while kill -0 "$RPID" 2>/dev/null; do
+    PSTATE=$(ps -o stat= -p "$RPID" 2>/dev/null | tr -d ' ')
+    if [[ "${PSTATE}" == T* ]] || [[ "${WAIT_TICKS}" -ge 35 ]]; then
+        break
+    fi
+    sleep 0.2
+    WAIT_TICKS=$((WAIT_TICKS + 1))
+done
+if kill -0 "$RPID" 2>/dev/null; then
+    kill -9 "$RPID" 2>/dev/null || true
+    wait "$RPID" 2>/dev/null
+    REXIT=137
+else
+    wait "$RPID"
+    REXIT=$?
+fi
 set -e
-sleep 1.5
+sleep 1.2
 wait $DPID || true
 echo "REXIT=${REXIT}"
 cat /var/lib/sme-daemon/events.jsonl

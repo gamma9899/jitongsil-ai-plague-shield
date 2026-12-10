@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import math
-import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -34,21 +34,39 @@ FINALITY_KEYWORDS = ("최종", "확정", "계약", "원본", "납품", "장부",
 DISPOSABLE_KEYWORDS = ("임시", "다운로드", "temp", "tmp", "cache", "installer", "setup", "trash")
 CRITICAL_DOMAIN_KEYWORDS = ("도면", "납품", "회계", "erp", "세무", "급여", "거래처", "단가", "계약", "설계")
 
+_NOISE_TOKENS = frozenset(
+    {
+        "업종",
+        "기업",
+        "회사",
+        "사무소",
+        "스튜디오",
+        "센터",
+        "공장",
+        "기반",
+        "중심",
+        "관련",
+        "파일",
+        "자료",
+        "폴더",
+        "자동",
+        "분석",
+        "업무",
+        "일반",
+        "중소기업",
+    }
+)
+
 
 class BusinessProfile(BaseModel):
-    """1-line onboarding profile provided once by the SME owner."""
+    """Optional 1-line onboarding profile (empty triggers zero-click auto inference)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    industry: str = Field(
-        default_factory=lambda: os.environ.get("BUSINESS_INDUSTRY", "정밀금형 제조업")
-    )
-    core_assets: str = Field(
-        default_factory=lambda: os.environ.get(
-            "BUSINESS_CORE_ASSETS",
-            "고객 납품용 CAD 도면(.dwg), ERP 회계/매출 DB 백업(.bak, .xlsx)",
-        )
-    )
+    industry: str = Field(default="")
+    core_assets: str = Field(default="")
+    custom_extensions: List[str] = Field(default_factory=list)
+    custom_keywords: List[str] = Field(default_factory=list)
 
 
 class TierBatchResult(BaseModel):
@@ -60,32 +78,81 @@ class TierBatchResult(BaseModel):
     summary_ko: str
 
 
+def _extract_dynamic_profile_signals(profile: BusinessProfile) -> Tuple[set[str], set[str]]:
+    """Extract normalized extensions and domain keywords from arbitrary free-text profile input."""
+    combined = f"{profile.industry} {profile.core_assets}".lower()
+
+    extensions: set[str] = set()
+    for match in re.findall(r"\.[a-z0-9]{1,8}", combined):
+        extensions.add(match.lower())
+    for ext in profile.custom_extensions:
+        norm = ext.strip().lower()
+        if not norm:
+            continue
+        if not norm.startswith("."):
+            norm = f".{norm}"
+        extensions.add(norm)
+
+    keywords: set[str] = set()
+    for raw_tok in re.findall(r"[0-9a-zA-Z가-힣_]{2,}", combined):
+        tok = raw_tok.lower().strip("_")
+        if len(tok) < 2 or tok in _NOISE_TOKENS or tok.isdigit():
+            continue
+        if f".{tok}" in extensions:
+            continue
+        keywords.add(tok)
+    for kw in profile.custom_keywords:
+        tok = kw.strip().lower()
+        if len(tok) >= 2 and tok not in _NOISE_TOKENS:
+            keywords.add(tok)
+
+    return extensions, keywords
+
+
 def _score_folder_heuristic(
     summary: FolderMetadataSummary,
     profile: BusinessProfile,
 ) -> FolderTier:
-    """Deterministic 5-criteria metadata scoring used for Mock and static fallback."""
+    """Deterministic 5-criteria domain-agnostic metadata scoring for Mock & static fallback."""
     folder_lower = summary.folder_path.lower()
     filenames_blob = " ".join(summary.sample_filenames).lower()
     combined_text = f"{folder_lower} {filenames_blob}"
     profile_blob = f"{profile.industry} {profile.core_assets}".lower()
-    exts = set(summary.extension_counts.keys())
+    exts = {e.lower() for e in summary.extension_counts.keys()}
+
+    custom_exts, custom_kws = _extract_dynamic_profile_signals(profile)
+    all_critical_exts = CRITICAL_EXTENSIONS | custom_exts
+    all_critical_kws = set(CRITICAL_DOMAIN_KEYWORDS) | custom_kws
 
     is_disposable = (
         any(k in folder_lower for k in DISPOSABLE_KEYWORDS)
         or (bool(exts) and exts.issubset(DISPOSABLE_EXTENSIONS))
     )
-    is_media = bool(exts) and bool(exts.intersection(MEDIA_EXTENSIONS))
-    has_critical_ext = bool(exts.intersection(CRITICAL_EXTENSIONS))
-    has_critical_kw = any(k in combined_text for k in CRITICAL_DOMAIN_KEYWORDS)
+    is_media = bool(exts) and bool(exts.intersection(MEDIA_EXTENSIONS)) and not bool(
+        exts.intersection(custom_exts)
+    )
+    has_custom_ext = bool(exts.intersection(custom_exts))
+    has_custom_kw = any(kw in combined_text for kw in custom_kws)
+    has_critical_ext = bool(exts.intersection(all_critical_exts))
+    has_critical_kw = any(k in combined_text for k in all_critical_kws)
+    has_finality_archive = (
+        not is_disposable
+        and not is_media
+        and summary.oldest_mtime_days >= 180
+        and any(kw in combined_text for kw in FINALITY_KEYWORDS)
+    )
 
     # 1. Business criticality (0-100)
     if is_disposable:
         business_criticality = 5
+    elif has_custom_ext or has_custom_kw:
+        business_criticality = 99
     elif has_critical_ext or has_critical_kw:
         business_criticality = 95
         if any(ext in profile_blob for ext in exts):
             business_criticality = 99
+    elif has_finality_archive:
+        business_criticality = 92
     elif is_media:
         business_criticality = 42
     else:
@@ -94,8 +161,10 @@ def _score_folder_heuristic(
     # 2. Irreplaceability (0-100)
     if is_disposable:
         irreplaceability = 5
-    elif has_critical_ext and (".dwg" in exts or ".bak" in exts or ".xlsx" in exts):
+    elif has_custom_ext or (has_critical_ext and bool(exts.intersection({".dwg", ".bak", ".xlsx", ".sql"}))):
         irreplaceability = 98
+    elif has_finality_archive or has_custom_kw:
+        irreplaceability = 95
     elif is_media:
         irreplaceability = 58
     else:
@@ -139,6 +208,7 @@ def _score_folder_heuristic(
         1,
     )
 
+    industry_label = profile.industry.strip() or "자동 분석 업무"
     if is_disposable or composite < 30.0:
         tier = TierLevel.TIER_4_EXCLUDE
         sensitivity = MonitoringSensitivity.LOW
@@ -154,7 +224,7 @@ def _score_folder_heuristic(
             else ""
         )
         rationale = (
-            f"{summary.folder_path}: {profile.industry} 핵심 자산(재생성 불가{cold_note})으로 "
+            f"{summary.folder_path}: {industry_label} 핵심 자산(재생성 불가{cold_note})으로 "
             "생존 필수(Tier 1) 및 최고 감시 감도로 지정했습니다."
         )
     elif composite >= 60.0:

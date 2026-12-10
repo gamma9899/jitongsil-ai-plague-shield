@@ -241,3 +241,112 @@ def test_translator_static_fallback_and_rollback_button() -> None:
     assert p_source == "static_fallback"
     actions = [b.action for b in pentest_report.recommended_playbooks]
     assert PlaybookActionType.ROLLBACK_REMEDIATION in actions
+
+
+def test_adaptive_command_center_webtoon_studio_zero_input(tmp_path: Path) -> None:
+    """Zero user input on a Webtoon/Design studio auto-infers industry, Tier 1, and OT-safe scenarios."""
+    from command_center import run_adaptive_bootstrap
+
+    manuscript_dir = tmp_path / "01_연재원고_최종"
+    manuscript_dir.mkdir()
+    for i in range(4):
+        f = manuscript_dir / f"episode_{i + 1:02d}_최종.clip"
+        f.write_bytes(b"CLIP_STUDIO_LAYER" * 64)
+        old = time.time() - (200 * 86400)
+        os.utime(f, (old, old))
+    psd_file = manuscript_dir / "cover_원본.psd"
+    psd_file.write_bytes(b"8BPS_PSD_DATA" * 64)
+    os.utime(psd_file, (time.time() - (200 * 86400),) * 2)
+
+    acct_dir = tmp_path / "02_정산_원고료"
+    acct_dir.mkdir()
+    (acct_dir / "작가정산_최종.xlsx").write_bytes(b"XLSX_SHEET" * 32)
+
+    tmp_dir = tmp_path / "03_임시다운로드"
+    tmp_dir.mkdir()
+    (tmp_dir / "brush_pack.tmp").write_bytes(b"tmp" * 50)
+
+    summaries = scan_folder_metadata(tmp_path)
+    assets = [
+        AssetNode(
+            ip_address="172.28.0.10",
+            hostname="studio-nas",
+            open_ports=[445],
+            asset_type=AssetType.NAS,
+        ),
+        AssetNode(
+            ip_address="172.28.0.30",
+            hostname="mock-ot-plc",
+            open_ports=[502],
+            asset_type=AssetType.OT_PLC,
+        ),
+    ]
+    factory = LLMFactory(LLMConfig(provider="ollama", mock_mode=True))
+    res = run_adaptive_bootstrap(
+        summaries=summaries,
+        assets=assets,
+        max_disk_bytes=10 * 1024 * 1024,
+        user_override=None,
+        llm_factory=factory,
+        run_red_blue=False,
+    )
+
+    assert res.profile.source == "auto_profiled"
+    assert "스튜디오" in res.profile.inferred_industry or "디자인" in res.profile.inferred_industry
+    assert ".clip" in res.profile.detected_critical_extensions
+    assert ".psd" in res.profile.detected_critical_extensions
+    assert len(res.profile.ot_assets_detected) == 1
+    ot_scenarios = [s for s in res.profile.tailored_scenarios if s.target_hostname == "mock-ot-plc"]
+    assert len(ot_scenarios) == 1
+    assert ot_scenarios[0].check_mode == CheckMode.PASSIVE_CHECK
+
+    by_path = {t.folder_path: t for t in res.tiers}
+    assert by_path["/01_연재원고_최종"].tier == TierLevel.TIER_1_CRITICAL
+    assert by_path["/01_연재원고_최종"].backup_included is True
+    assert by_path["/03_임시다운로드"].tier == TierLevel.TIER_4_EXCLUDE
+
+
+def test_adaptive_command_center_custom_dental_lab_free_text(tmp_path: Path) -> None:
+    """Arbitrary free-text override ('치과 기공소' / '.stl') promotes custom files to Tier 1 offline."""
+    from command_center import run_adaptive_bootstrap
+
+    scan_dir = tmp_path / "01_구강스캔_데이터"
+    scan_dir.mkdir()
+    for i in range(3):
+        (scan_dir / f"patient_crown_{i}.stl").write_bytes(b"solid crown_mesh\n" * 64)
+
+    junk_dir = tmp_path / "02_임시파일"
+    junk_dir.mkdir()
+    (junk_dir / "installer.tmp").write_bytes(b"tmp" * 32)
+
+    summaries = scan_folder_metadata(tmp_path)
+    assets = [
+        AssetNode(
+            ip_address="172.28.0.10",
+            hostname="lab-nas",
+            open_ports=[445],
+            asset_type=AssetType.NAS,
+        )
+    ]
+    factory = LLMFactory(LLMConfig(provider="ollama", mock_mode=True))
+    override = BusinessProfile(
+        industry="치과 기공소",
+        core_assets="구강스캔(.stl), 보철물 설계",
+    )
+    res = run_adaptive_bootstrap(
+        summaries=summaries,
+        assets=assets,
+        max_disk_bytes=10 * 1024 * 1024,
+        user_override=override,
+        llm_factory=factory,
+        run_red_blue=False,
+    )
+
+    assert res.profile.source == "user_overridden"
+    assert res.profile.inferred_industry == "치과 기공소"
+    assert ".stl" in res.profile.detected_critical_extensions
+    by_path = {t.folder_path: t for t in res.tiers}
+    assert by_path["/01_구강스캔_데이터"].tier == TierLevel.TIER_1_CRITICAL
+    assert by_path["/01_구강스캔_데이터"].backup_included is True
+    assert by_path["/02_임시파일"].tier == TierLevel.TIER_4_EXCLUDE
+

@@ -93,6 +93,22 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     status_data = status_res.json()
     assert len(status_data["sandbox_containers"]) == 4
 
+    # 1b. Zero-click Command Center Adaptive Bootstrap (empty JSON, zero user input)
+    client.post("/api/sandbox/reset-weak-password")
+    boot_res = client.post("/api/command-center/bootstrap", json={})
+    assert boot_res.status_code == 200
+    boot_data = boot_res.json()
+    assert boot_data["bootstrap_completed"] is True
+    assert boot_data["profile"]["source"] == "auto_profiled"
+    assert ".dwg" in boot_data["profile"]["detected_critical_extensions"]
+    assert len(boot_data["profile"]["tailored_scenarios"]) >= 2
+    assert len(boot_data["assets"]) == 4
+    assert any(
+        f["template_id"] == "tpl-smb-weak-creds" and f["reaches_tier1"]
+        for f in boot_data["findings"]
+    )
+    assert len(boot_data["reports"]) >= 2
+
     # 2. Module 1: Metadata-only triage -> 1-minute confirmation -> Read-Only Pull Restic backup
     triage_res = client.post(
         "/api/triage/run",

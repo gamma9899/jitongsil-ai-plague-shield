@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -16,6 +16,8 @@ import {
   RotateCcw,
   Scissors,
   HelpCircle,
+  SlidersHorizontal,
+  Crosshair,
 } from "lucide-react";
 
 const TIER_BADGES = {
@@ -33,24 +35,6 @@ const SEVERITY_STYLES = {
   info: "border-emerald-200 bg-emerald-50/50",
 };
 
-const INDUSTRY_PRESETS = [
-  {
-    label: "정밀금형·제조",
-    industry: "정밀금형 제조업",
-    coreAssets: "고객 납품용 CAD 도면(.dwg), ERP 회계/매출 DB 백업(.bak, .xlsx)",
-  },
-  {
-    label: "설계·건축사무소",
-    industry: "건축·설계 엔지니어링",
-    coreAssets: "건축 CAD 도면(.dwg, .dxf), 시방서·계약서, 기성 정산 엑셀(.xlsx)",
-  },
-  {
-    label: "유통·세무회계",
-    industry: "도소매 유통·세무회계",
-    coreAssets: "거래처 매출원장(.xlsx), 세무신고 장부, ERP DB 백업(.bak)",
-  },
-];
-
 function formatMB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
@@ -59,31 +43,11 @@ export default function App() {
   const [status, setStatus] = useState(null);
   const [busyAction, setBusyAction] = useState("");
   const [toast, setToast] = useState("");
-  const [industry, setIndustry] = useState("정밀금형 제조업");
-  const [coreAssets, setCoreAssets] = useState(
-    "고객 납품용 CAD 도면(.dwg), ERP 회계/매출 DB 백업(.bak, .xlsx)"
-  );
+  const [industry, setIndustry] = useState("");
+  const [coreAssets, setCoreAssets] = useState("");
   const [maxDiskMb, setMaxDiskMb] = useState(20);
-  const [wizardOpen, setWizardOpen] = useState(false);
-
-  async function fetchStatus() {
-    try {
-      const res = await fetch("/api/status");
-      if (res.ok) {
-        const data = await res.json();
-        setStatus(data);
-        if (data.tier_policy_count === 0) {
-          setWizardOpen(true);
-        }
-      }
-    } catch {
-      setToast("백엔드 API 연결 대기 중입니다.");
-    }
-  }
-
-  useEffect(() => {
-    fetchStatus();
-  }, []);
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const didAutoBootstrapRef = useRef(false);
 
   async function postJson(url, body = null) {
     const res = await fetch(url, {
@@ -97,6 +61,51 @@ export default function App() {
     }
     return data;
   }
+
+  async function fetchStatus() {
+    try {
+      const res = await fetch("/api/status");
+      if (res.ok) {
+        const data = await res.json();
+        setStatus(data);
+        return data;
+      }
+    } catch {
+      setToast("백엔드 API 연결 대기 중입니다.");
+    }
+    return null;
+  }
+
+  useEffect(() => {
+    let active = true;
+    async function initCommandCenter() {
+      const data = await fetchStatus();
+      if (!active || !data) return;
+      if (!data.bootstrap_completed && !didAutoBootstrapRef.current) {
+        didAutoBootstrapRef.current = true;
+        setBusyAction("지휘통제실 자율 프로파일링");
+        try {
+          const bootRes = await postJson("/api/command-center/bootstrap", {});
+          if (active) {
+            setToast(bootRes.message_ko || "지휘통제실 자동 파악 및 맞춤형 전략 수립 완료");
+            await fetchStatus();
+          }
+        } catch (err) {
+          if (active) {
+            setToast(`자동 프로파일링 대기 중: ${err.message}`);
+          }
+        } finally {
+          if (active) {
+            setBusyAction("");
+          }
+        }
+      }
+    }
+    initCommandCenter();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function runAction(label, url, body = null) {
     setBusyAction(label);
@@ -112,29 +121,6 @@ export default function App() {
     }
   }
 
-  async function runOneClickSetupWizard() {
-    setBusyAction("1분 초기 설정 및 금고 백업");
-    setToast("");
-    try {
-      await postJson("/api/triage/run", {
-        industry,
-        core_assets: coreAssets,
-        max_disk_mb: Number(maxDiskMb),
-      });
-      await postJson("/api/triage/confirm");
-      const backupRes = await postJson("/api/vault/pull-backup");
-      setToast(
-        `1분 설정 완료! 핵심 폴더 ${backupRes.pulled_folders?.length ?? 0}개를 불변 금고에 안전하게 백업했습니다.`
-      );
-      setWizardOpen(false);
-      await fetchStatus();
-    } catch (err) {
-      setToast(`초기 설정 오류: ${err.message}`);
-    } finally {
-      setBusyAction("");
-    }
-  }
-
   async function copyStaffNotice(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -145,6 +131,7 @@ export default function App() {
   }
 
   const isWarning = status?.shield_status === "warning";
+  const profile = status?.adaptive_profile;
   const notice = status?.last_remediation_notice;
   const lastSmbLog = status?.smb_quarantine_log?.[status.smb_quarantine_log.length - 1];
 
@@ -172,10 +159,10 @@ export default function App() {
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/80">
                   <span>SME Immune System</span>
                   <span>•</span>
-                  <span>무료 백신(Windows Defender) 옆에 두는 중소기업 전용 금고·경비원</span>
+                  <span>무클릭 자율 프로파일링 · 무료 백신 옆에 두는 회사 전용 금고·경비원</span>
                 </div>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight md:text-3xl">
-                  {status?.shield_headline_ko || "시스템 상태를 확인하는 중입니다..."}
+                  {status?.shield_headline_ko || "지휘통제실이 사내망을 자동 파악하는 중입니다..."}
                 </h1>
                 <p className="mt-1.5 text-sm text-white/85">
                   실시간 차단 100% 초경량 룰 처리 · 파일 본문 AI 전송 0바이트 · 공장 설비(OT) 보호 가드레일 활성
@@ -184,12 +171,12 @@ export default function App() {
             </div>
             <div className="flex flex-wrap gap-2 self-start">
               <button
-                onClick={() => setWizardOpen((v) => !v)}
+                onClick={() => runAction("지휘통제실 자율 재탐색", "/api/command-center/bootstrap", {})}
                 disabled={Boolean(busyAction)}
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-emerald-900 shadow-xs transition hover:bg-emerald-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-emerald-900 shadow-xs transition hover:bg-emerald-50 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4 text-emerald-600" />
-                1분 초보자 설정
+                자동 재분석
               </button>
               <button
                 onClick={fetchStatus}
@@ -213,9 +200,9 @@ export default function App() {
               <div className="mt-1 text-2xl font-bold">{status?.vault_snapshot_count ?? 0}건</div>
             </div>
             <div className="rounded-xl bg-white/12 p-3.5 backdrop-blur">
-              <div className="text-xs text-white/75">샌드박스 격리 노드</div>
+              <div className="text-xs text-white/75">맞춤형 진단 전략</div>
               <div className="mt-1 text-2xl font-bold">
-                {status?.sandbox_containers?.length ?? 0} / 4 정상
+                {profile?.tailored_scenarios?.length ?? 0}개 자동 편성
               </div>
             </div>
             <div className="rounded-xl bg-white/12 p-3.5 backdrop-blur">
@@ -239,71 +226,171 @@ export default function App() {
           </div>
         )}
 
-        {/* 1-Minute Setup Wizard for Non-IT Owners */}
-        {wizardOpen && (
-          <section className="rounded-2xl border-2 border-emerald-300 bg-white p-6 shadow-sm">
-            <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-              <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-bold text-emerald-800">
+        {/* Command Center Zero-Click Adaptive Profiling & Tailored Strategy Card */}
+        <section className="rounded-2xl border-2 border-emerald-300 bg-white p-6 shadow-xs">
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-bold text-emerald-800">
                   <Sparkles className="h-3.5 w-3.5" />
-                  IT 지식 없이 1분 만에 끝내는 초기 설정
-                </div>
-                <h2 className="mt-2 text-lg font-bold text-slate-900">
-                  우리 회사 업종만 고르면, 중요한 파일만 골라 해커가 못 닿는 금고에 넣어둡니다
-                </h2>
-                <p className="text-xs text-slate-500">
-                  파일 내용은 단 1글자도 AI에게 보내지 않고 폴더·파일명 정보만 보고 자동 선별합니다.
-                </p>
+                  지휘통제실 자율 프로파일링 & 맞춤형 전략 (Command Center)
+                </span>
+                {profile && (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      profile.source === "user_overridden"
+                        ? "bg-indigo-100 text-indigo-800"
+                        : "bg-teal-100 text-teal-800"
+                    }`}
+                  >
+                    {profile.source === "user_overridden" ? "사용자 직접 수정됨" : "무클릭 자동 파악 완료"}
+                  </span>
+                )}
               </div>
-              <button
-                onClick={() => setWizardOpen(false)}
-                className="self-start text-xs font-medium text-slate-400 hover:text-slate-600"
-              >
-                접기
-              </button>
+              <h2 className="text-xl font-bold text-slate-900">
+                {profile
+                  ? `우리 회사 환경: ${profile.inferred_industry}`
+                  : "파일 메타데이터와 사내망을 먼저 탐색하고 있습니다..."}
+              </h2>
+              <p className="text-sm text-slate-600">
+                {profile?.summary_ko ||
+                  "사용자가 업종을 고르지 않아도 폴더명·확장자·네트워크 구조를 미리 분석해 맞춤형 방어 전략을 자동으로 세웁니다."}
+              </p>
+
+              {profile && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {profile.detected_critical_extensions.map((ext) => (
+                    <span
+                      key={ext}
+                      className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700 ring-1 ring-slate-200"
+                    >
+                      {ext}
+                    </span>
+                  ))}
+                  {profile.ot_assets_detected.map((ot) => (
+                    <span
+                      key={ot}
+                      className="rounded-md bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-900"
+                    >
+                      OT 설비 보호: {ot}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <div className="mt-4 flex flex-wrap gap-2">
-              {INDUSTRY_PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  onClick={() => {
-                    setIndustry(preset.industry);
-                    setCoreAssets(preset.coreAssets);
-                  }}
-                  className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-                    industry === preset.industry
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-900"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+            <div className="flex shrink-0 flex-col gap-2">
+              <button
+                onClick={() => runAction("불변 금고 Pull 백업", "/api/vault/pull-backup")}
+                disabled={Boolean(busyAction)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <HardDrive className="h-4 w-4" />
+                이대로 불변 금고 백업 시작
+              </button>
+              <button
+                onClick={() => setOverrideOpen((v) => !v)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                {overrideOpen ? "입력창 접기" : "업종/핵심파일이 다른가요? 자유롭게 수정"}
+              </button>
+            </div>
+          </div>
+
+          {/* Tailored Red/Blue Strategy List */}
+          {profile?.tailored_scenarios?.length > 0 && (
+            <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
+              {profile.tailored_scenarios.map((scn) => (
+                <div
+                  key={scn.scenario_id}
+                  className={`rounded-xl border p-3.5 ${
+                    scn.check_mode === "passive_check"
+                      ? "border-sky-200 bg-sky-50/50"
+                      : "border-indigo-200 bg-indigo-50/50"
                   }`}
                 >
-                  {preset.label}
-                </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-800">
+                      <Crosshair className="h-3.5 w-3.5 text-indigo-600" />
+                      {scn.name_ko}
+                    </span>
+                    <span className="shrink-0 rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                      {scn.check_mode === "passive_check" ? "PASSIVE" : "NON-DESTRUCTIVE"}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{scn.rationale_ko}</p>
+                </div>
               ))}
             </div>
+          )}
 
-            <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between rounded-xl bg-slate-50 p-4">
-              <div className="text-xs text-slate-600">
-                <div>
-                  선택 업종: <strong className="text-slate-900">{industry}</strong>
-                </div>
-                <div className="mt-0.5">
-                  핵심 보호 대상: <strong className="text-slate-900">{coreAssets}</strong>
-                </div>
+          {/* Optional Free-Text Override Drawer (NO forced preset dropdowns) */}
+          {overrideOpen && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-xs font-semibold text-slate-700">
+                미리 정해진 선택지 없이 어떤 업종·파일이든 자유롭게 적을 수 있습니다. (비워두고 재분석하면 폴더만 보고 다시 추론합니다.)
               </div>
-              <button
-                onClick={runOneClickSetupWizard}
-                disabled={Boolean(busyAction)}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {busyAction === "1분 초기 설정 및 금고 백업"
-                  ? "자동 분류 및 금고 백업 중..."
-                  : "핵심 파일 찾고 불변 금고에 바로 백업하기"}
-              </button>
+              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+                <label className="text-xs font-medium text-slate-600">
+                  우리 회사 업종 (자유 입력)
+                  <input
+                    value={industry}
+                    onChange={(e) => setIndustry(e.target.value)}
+                    placeholder="예: 치과 기공소, 웹툰 스튜디오, 화장품 OEM (비워둬도 됨)"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  가장 중요한 파일·확장자 (자유 입력)
+                  <input
+                    value={coreAssets}
+                    onChange={(e) => setCoreAssets(e.target.value)}
+                    placeholder="예: 구강스캔(.stl), 원고(.clip, .psd), 배합표 — 비워둬도 됨"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  금고 디스크 예산 (MB)
+                  <input
+                    type="number"
+                    value={maxDiskMb}
+                    onChange={(e) => setMaxDiskMb(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </label>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  onClick={() =>
+                    runAction("맞춤형 전략 재수립", "/api/command-center/bootstrap", {
+                      industry,
+                      core_assets: coreAssets,
+                      max_disk_mb: Number(maxDiskMb),
+                    })
+                  }
+                  disabled={Boolean(busyAction)}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  수정 반영 후 전략 다시 짜기
+                </button>
+                <button
+                  onClick={() => {
+                    setIndustry("");
+                    setCoreAssets("");
+                    runAction("비우고 자동 재분석", "/api/command-center/bootstrap", {
+                      max_disk_mb: Number(maxDiskMb),
+                    });
+                  }}
+                  disabled={Boolean(busyAction)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  입력 비우고 자동 재분석
+                </button>
+              </div>
             </div>
-          </section>
-        )}
+          )}
+        </section>
 
         {/* Blue Remediation Notice Card (New Password + Staff Notice Copy + 1-Click Rollback) */}
         {notice && (
@@ -379,7 +466,7 @@ export default function App() {
               className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
             >
               <FolderLock className="h-4 w-4" />
-              1. 핵심 폴더 자동 분류
+              1. 핵심 폴더 재분류
             </button>
             <button
               onClick={() => runAction("불변 금고 Pull 백업", "/api/vault/pull-backup")}
@@ -470,8 +557,7 @@ export default function App() {
 
           {!status?.reports?.length ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-              아직 생성된 보안 리포트가 없습니다. 위에서 <strong>[3. 사내망 예방 점검]</strong> 또는{" "}
-              <strong>[4. 랜섬웨어 차단 훈련]</strong>을 눌러 실시간 3줄 번역 리포트를 확인하세요.
+              지휘통제실 자동 점검이 완료되면 3줄 요약 리포트가 이곳에 즉시 표시됩니다.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -542,7 +628,7 @@ export default function App() {
                 사업 가치 기반 폴더 분류 & Pull 금고 배분 (모듈 1)
               </h2>
               <p className="text-xs text-slate-500">
-                파일 본문은 0바이트만 읽고 폴더명·확장자·냉동기간 메타데이터만으로 5대 기준 평가
+                파일 본문은 0바이트만 읽고 폴더명·확장자·냉동기간 메타데이터만으로 5대 기준 자동 평가
               </p>
             </div>
             <button
@@ -551,36 +637,8 @@ export default function App() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
-              대표 1분 확인 확정 (금고·데몬 동기화)
+              현재 분류 확정 (금고·데몬 동기화)
             </button>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3.5 md:grid-cols-3">
-            <label className="text-xs font-medium text-slate-600">
-              업종 (1줄 입력)
-              <input
-                value={industry}
-                onChange={(e) => setIndustry(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
-              />
-            </label>
-            <label className="text-xs font-medium text-slate-600">
-              핵심 자산 설명
-              <input
-                value={coreAssets}
-                onChange={(e) => setCoreAssets(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
-              />
-            </label>
-            <label className="text-xs font-medium text-slate-600">
-              금고 디스크 예산 (MB)
-              <input
-                type="number"
-                value={maxDiskMb}
-                onChange={(e) => setMaxDiskMb(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
-              />
-            </label>
           </div>
 
           <div className="mt-4 overflow-x-auto">
@@ -670,7 +728,7 @@ export default function App() {
             ))}
             {!status?.assets?.length && (
               <div className="col-span-full text-sm text-slate-500">
-                [3. 사내망 예방 점검]을 실행하면 공유기 내부 자산이 자동으로 표시됩니다.
+                지휘통제실 자동 탐색이 끝나면 사내망 자산이 자동으로 표시됩니다.
               </div>
             )}
           </div>
