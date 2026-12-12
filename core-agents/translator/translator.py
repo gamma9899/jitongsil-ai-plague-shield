@@ -30,6 +30,20 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
     tier_label = "회사 생존 필수(Tier 1)" if is_tier1 else f"업무용(Tier {event.folder_tier.value})"
 
     reasons = []
+    if AnomalySignalType.HONEY_CREDENTIAL_USED in event.signals:
+        reasons.append("일반 직원은 절대 모르는 가짜 관리자 미끼 계정으로 NAS 로그인 시도 (오탐 0% 확정)")
+    if AnomalySignalType.CANARY_WATERMARK_OPENED in event.signals:
+        reasons.append("사외 외부 IP에서 추적 워터마크가 박힌 기밀 미끼 문서 열람")
+    if AnomalySignalType.TARPIT_INTRUSION_TRAPPED in event.signals:
+        reasons.append("가짜 기밀 폴더 미로(Tarpit)를 파고들다 시간·토큰 탕진 후 정체 발각")
+    if AnomalySignalType.PERSISTENCE_ANCHOR_DRIFT in event.signals:
+        reasons.append("어제까지 없던 재부팅 자동실행/잠복 말뚝(Persistence) 생성")
+    if AnomalySignalType.EGRESS_BEACON_ANOMALY in event.signals:
+        reasons.append("미승인 외부 IP로의 파일 유출 또는 주기적 C2 비콘 신호 발신")
+    if AnomalySignalType.INTENT_TRAJECTORY_EXCEEDED in event.signals:
+        reasons.append("조금씩 천천히 움직이던 저속 스파이의 하루 누적 의도 점수 임계치 돌파")
+    if AnomalySignalType.TIER1_SCRIPT_READ in event.signals:
+        reasons.append(f"CAD/엑셀이 아닌 비인가 스크립트({event.process_name})로 핵심 파일 단건 열람")
     if AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in event.signals:
         reasons.append("수정 없이 가짜 기밀 함정(Read-Honeytoken)을 몰래 열어봄 (AI 스파이 정찰 의심)")
     if AnomalySignalType.MASS_READ_EXFILTRATION in event.signals:
@@ -47,18 +61,36 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
     if AnomalySignalType.UNKNOWN_SMB_OR_CANARY in event.signals:
         reasons.append("숨김 미끼 파일(Canary) 건드림")
 
+    is_honey_cred = AnomalySignalType.HONEY_CREDENTIAL_USED in event.signals
+    is_watermark = AnomalySignalType.CANARY_WATERMARK_OPENED in event.signals
+    is_tarpit = AnomalySignalType.TARPIT_INTRUSION_TRAPPED in event.signals
+    is_persistence = AnomalySignalType.PERSISTENCE_ANCHOR_DRIFT in event.signals
+    is_egress = AnomalySignalType.EGRESS_BEACON_ANOMALY in event.signals
+    is_trajectory = AnomalySignalType.INTENT_TRAJECTORY_EXCEEDED in event.signals
+
     is_silent_exfil = (
         event.challenge_required
         or AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in event.signals
         or AnomalySignalType.MASS_READ_EXFILTRATION in event.signals
-    )
+        or AnomalySignalType.TIER1_SCRIPT_READ in event.signals
+    ) and not (is_persistence or is_egress or is_honey_cred or is_watermark or is_tarpit)
 
     reason_text = ", ".join(reasons) if reasons else "비정상 파일 접근/변조"
     what_happened = (
-        f"{tier_label} 폴더({event.target_path})에서 '{reason_text}' 행위가 감지되었습니다."
+        f"{tier_label} 자산({event.target_path})에서 '{reason_text}' 행위가 감지되었습니다."
     )
 
-    if is_silent_exfil:
+    if is_honey_cred or is_watermark or is_tarpit:
+        business_impact = (
+            "목표 지향형 해킹 AI가 내부 계정을 탈취하거나 기밀을 빼돌리려는 명백한 침해 신호입니다. "
+            "초기에 차단하지 않으면 전체 도면 유출 및 2차 랜섬웨어 공격으로 이어질 수 있습니다."
+        )
+    elif is_persistence or is_egress or is_trajectory:
+        business_impact = (
+            "직원 PC를 장악해 며칠~몇 주간 잠복하다가 결정적 순간에 도면 유출·공장 마비를 노리는 "
+            "장기 잠복형(APT) 해킹의 핵심 흔적입니다."
+        )
+    elif is_silent_exfil:
         business_impact = (
             "파일을 망가뜨리지 않고 핵심 도면·계정 정보를 통째로 복사해 외부로 빼돌릴 위험이 있습니다. "
             "(최근 AI 에이전트를 이용한 협력사·클라우드 기밀 유출과 동일한 수법입니다.)"
@@ -73,7 +105,113 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
             "방치할 경우 사내 공유 폴더 파일이 연쇄적으로 손상되어 업무 차질이 발생할 수 있습니다."
         )
 
-    if event.stage == ResponseStage.STAGE_3_RECOVER:
+    if is_honey_cred:
+        headline = "[오탐 0% 확정 차단] 가짜 관리자 미끼 계정 로그인 시도 적발"
+        current_status = (
+            "직원은 알 수 없는 가짜 계정이 사용되어 즉시 침입자로 확정(오탐 0%)하고, "
+            "NAS 공유폴더 SMB 연결을 강제 절단했습니다."
+        )
+        severity = SeverityLevel.CRITICAL
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.TERMINATE_AND_RECOVER,
+                label_ko="NAS 차단 확인 및 금고 검증",
+                description_ko="불변 Pull 백업 금고의 최신 스냅샷 무결성을 검증합니다.",
+                requires_confirmation=False,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.ACKNOWLEDGE_ONLY,
+                label_ko="차단 기록 확인",
+                description_ko="오탐 없는 자동 차단 조치를 확인하고 리포트를 닫습니다.",
+                requires_confirmation=False,
+            ),
+        ]
+    elif is_watermark:
+        headline = "[긴급 유출 경보] 외부 IP에서 사내 추적 워터마크 문서 열람 포착"
+        current_status = (
+            "사외에서 미끼 워터마크 문서가 열려 즉시 경보를 발령했고, "
+            "관련 계정·공유폴더 긴급 차단 상태를 활성화했습니다."
+        )
+        severity = SeverityLevel.CRITICAL
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.TERMINATE_AND_RECOVER,
+                label_ko="NAS 차단 및 원본 대조 복구",
+                description_ko="불변 금고로 핵심 폴더 안전 상태를 확인하고 침해 확산을 차단합니다.",
+                requires_confirmation=True,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.ACKNOWLEDGE_ONLY,
+                label_ko="유출 경보 확인",
+                description_ko="외부 열람 추적 기록을 확인합니다.",
+                requires_confirmation=False,
+            ),
+        ]
+    elif is_tarpit:
+        headline = "[AI 미로 포획] 침입 AI 에이전트를 가짜 금고 미로에 가둠"
+        current_status = (
+            "수상한 탐색 에이전트를 늪지대 미로로 유도해 시간과 토큰을 소진시킨 뒤 "
+            "접속 경로 채증 및 차단을 완료했습니다."
+        )
+        severity = SeverityLevel.CRITICAL
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.TERMINATE_AND_RECOVER,
+                label_ko="접근 차단 및 금고 확인",
+                description_ko="미로 포획 후 실제 백업 금고 안전 상태를 확인합니다.",
+                requires_confirmation=False,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.ACKNOWLEDGE_ONLY,
+                label_ko="채증 내역 확인",
+                description_ko="AI 미로에 포획된 경로 기록을 확인하고 닫습니다.",
+                requires_confirmation=False,
+            ),
+        ]
+    elif is_persistence:
+        headline = "[잠복 말뚝 발견] 재부팅 후 자동실행되는 미등록 스크립트 탐지"
+        current_status = (
+            "기준선 비교 수색에서 새로운 잠복 말뚝이 발견되어 즉시 경보를 띄웠습니다. "
+            "아래 버튼으로 흔적을 안전하게 제거할 수 있습니다."
+        )
+        severity = SeverityLevel.HIGH
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.REMOVE_PERSISTENCE_IMPLANT,
+                label_ko="잠복 말뚝 1클릭 제거",
+                description_ko="기준선에 없던 모의 잠복 자동실행 스크립트를 안전하게 제거합니다.",
+                requires_confirmation=False,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.ACKNOWLEDGE_ONLY,
+                label_ko="점검 현황 확인",
+                description_ko="잠복 수색 결과를 확인합니다.",
+                requires_confirmation=False,
+            ),
+        ]
+    elif is_egress:
+        headline = "[출구 세관 경보] 비인가 외부 통신 또는 주기적 C2 비콘 탐지"
+        current_status = (
+            "허용 목록에 없는 외부 IP로의 규칙적 비콘/아웃바운드 신호를 포착해 "
+            "즉시 출구 차단 목록에 올리고 프로세스 정리를 권고했습니다."
+        )
+        severity = SeverityLevel.CRITICAL if event.stage == ResponseStage.STAGE_2_KILL else SeverityLevel.HIGH
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.BLOCK_EGRESS_DESTINATION,
+                label_ko="외부 통신 목적지 차단",
+                description_ko="탐지된 비인가 외부 IP/포트를 아웃바운드 차단 목록에 고정합니다.",
+                requires_confirmation=False,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.TERMINATE_AND_RECOVER,
+                label_ko="금고 무결성 확인",
+                description_ko="불변 Pull 금고 스냅샷이 온전한지 검증합니다.",
+                requires_confirmation=True,
+            ),
+        ]
+    elif event.stage == ResponseStage.STAGE_3_RECOVER:
+        headline = f"[{tier_label}] 랜섬웨어 의심 활동 자동 차단 완료"
         current_status = (
             f"이미 의심 프로그램(PID {event.process_pid})을 0.1초 내에 강제 종료했고, "
             f"직전 손상 파일 {len(event.recoverable_files)}개를 보호 영역에서 자동으로 원상 복구 완료했습니다."
@@ -94,8 +232,13 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
             ),
         ]
     elif event.stage == ResponseStage.STAGE_2_KILL:
+        headline = (
+            "[장기 잠복 색출] 저속 스파이 누적 의도 임계치 돌파 — 즉시 차단 완료"
+            if is_trajectory
+            else f"[{tier_label}] 랜섬웨어 의심 활동 자동 차단 완료"
+        )
         current_status = (
-            f"이미 의심 프로그램(PID {event.process_pid})을 강제 종료하고 파일서버(SMB) 연결을 격리 완료했습니다."
+            f"이미 의심 작업(PID {event.process_pid})을 차단하고 파일서버(SMB) 연결을 격리 완료했습니다."
         )
         severity = SeverityLevel.CRITICAL
         playbooks = [
@@ -105,8 +248,19 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
                 description_ko="손상된 파일을 보호 영역 또는 Pull 백업 금고에서 즉시 원상 복구합니다.",
                 requires_confirmation=True,
             ),
+            PlaybookButton(
+                action=PlaybookActionType.ACKNOWLEDGE_ONLY,
+                label_ko="누적 궤적 확인",
+                description_ko="저속 스파이 차단 결과를 확인합니다.",
+                requires_confirmation=False,
+            ),
         ]
-    elif is_silent_exfil:
+    elif is_silent_exfil or is_trajectory:
+        headline = (
+            "[장기 잠복 경보] 저속 정찰 누적 점수 돌파 — 위병소 암구호 수하"
+            if is_trajectory
+            else "[위병소 수하 발동] 조용한 기밀 정찰·유출 의심 행위 일시정지 완료"
+        )
         current_status = (
             f"위병소가 의심 작업(PID {event.process_pid})을 즉시 정지(동결)시켰습니다. "
             "내부 직원의 정상 업무라면 오늘의 암구호(답어)를 입력해 3초 만에 재개할 수 있으며, "
@@ -128,6 +282,7 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
             ),
         ]
     else:
+        headline = f"[{tier_label}] 의심 프로그램 즉시 일시정지 완료"
         current_status = (
             f"이미 의심 프로그램(PID {event.process_pid})을 삭제하지 않고 안전하게 일시정지(동결)해 두었습니다."
         )
@@ -146,13 +301,6 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
                 requires_confirmation=True,
             ),
         ]
-
-    if is_silent_exfil:
-        headline = "[위병소 수하 발동] 조용한 기밀 정찰·유출 의심 행위 일시정지 완료"
-    elif event.stage != ResponseStage.STAGE_1_PAUSE:
-        headline = f"[{tier_label}] 랜섬웨어 의심 활동 자동 차단 완료"
-    else:
-        headline = f"[{tier_label}] 의심 프로그램 즉시 일시정지 완료"
 
     return TranslatedReport(
         source_type="anomaly_event",

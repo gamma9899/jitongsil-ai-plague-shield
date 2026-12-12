@@ -34,6 +34,7 @@ class ProcessInfo:
     pid: Optional[int]
     name: str
     cmdline: str
+    confidence: str = "none"
 
 
 class AutomatedResponder:
@@ -142,7 +143,9 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
             try:
                 for open_file in proc.open_files():
                     if open_file.path == target_str or open_file.path.startswith(target_dir):
-                        return ProcessInfo(pid=pid, name=name, cmdline=cmdline)
+                        return ProcessInfo(
+                            pid=pid, name=name, cmdline=cmdline, confidence="open_file"
+                        )
             except (psutil.AccessDenied, psutil.NoSuchProcess):
                 pass
 
@@ -153,14 +156,18 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
                 or "mock_ransomware" in cmdline
                 or "mock_ai_spy" in cmdline
             ):
-                return ProcessInfo(pid=pid, name=name, cmdline=cmdline)
+                return ProcessInfo(
+                    pid=pid, name=name, cmdline=cmdline, confidence="cmdline"
+                )
 
             # 3. Fallback candidate: active non-whitelisted script/binary
             if name not in allowed_processes and best_candidate is None:
-                best_candidate = ProcessInfo(pid=pid, name=name, cmdline=cmdline)
+                best_candidate = ProcessInfo(
+                    pid=pid, name=name, cmdline=cmdline, confidence="fallback"
+                )
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
 
     if best_candidate is not None:
         return best_candidate
-    return ProcessInfo(pid=None, name="unknown", cmdline="")
+    return ProcessInfo(pid=None, name="unknown", cmdline="", confidence="none")

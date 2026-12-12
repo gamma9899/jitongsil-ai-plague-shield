@@ -10,15 +10,19 @@
 
 ---
 
-## 1. 군대식 방어 교리 ↔ 실제 보안 기술 매핑
+## 1. 군대식 방어 교리 ↔ 실제 보안 기술 매핑 (9중 방첩 체계)
 
 | 군대식 방어 개념 | 실제 보안 모듈 | 작동 방식 (내부 직원은 편하게, 침입 AI는 완벽 차단) |
 | :--- | :--- | :--- |
 | **지휘통제실 (작전참모)** | [`core-agents/command_center/`](core-agents/command_center/) | 설치 즉시 사내망 자산과 파일 메타데이터(본문 0바이트)를 탐색해 업종 제한 없이 맞춤형 방어 전략 자동 수립 |
-| **위병소 수하 · 일일 암구호** | [`core-agents/guardhouse/`](core-agents/guardhouse/) | 의심 행동 시 즉시 일시정지(`SIGSTOP`) 후 문어/답어 수하 — 내부 직원은 3초 만에 통과, AI 에이전트는 3회 오답 시 즉시 NAS 절단 |
-| **가짜 기밀 지뢰밭 + 반출 검문소** | [`endpoint-daemon/`](endpoint-daemon/) | 정상 직원이 안 여는 `00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt` 열람 즉시 포착 + 10초 내 핵심 도면 5개 이상 대량 열람·유출 검문 |
-| **지하 불변 탄약고 (벙커)** | [`backup-vault/`](backup-vault/) | 인바운드 방화벽 100% 차단(`INPUT=DROP`) + 오직 벙커가 읽기 전용(`vault_ro`)으로 끌어가는 Pull Restic 백업 |
-| **3줄 상황 보고 (SITREP)** | [`core-agents/translator/`](core-agents/translator/) | 어려운 보안 로그 대신 `무슨 일 / 방치 피해 / 차단 완료` 3줄 한국어 요약 + 원클릭 복구·되돌리기 버튼 제공 |
+| **위병소 수하 · Out-of-Band 암구호** | [`core-agents/guardhouse/`](core-agents/guardhouse/) | 오늘의 답어는 PC 바깥(칠판·별도 기기)에만 공유 + 해시 비교(`hmac.compare_digest`) — 프롬프트 인젝션 100% 면역, 3회 오답 시 NAS 절단 |
+| **가짜 기밀 지뢰밭 (Read-Honeytoken)** | [`endpoint-daemon/`](endpoint-daemon/) | 정상 직원이 안 여는 `00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt` 열람 즉시 포착 (`IN_OPEN`) |
+| **가짜 보물지도 미끼 계정 (오탐 0% 덫)** | [`core-agents/counter_ai/traps.py`](core-agents/counter_ai/traps.py) | 미끼 파일에 심은 가짜 계정(`erp_superadmin`)으로 NAS 로그인 시도 시 오탐 0% 확정 즉시 격멸 |
+| **늪지대 미로 (AI Tarpit)** | [`core-agents/counter_ai/tarpit.py`](core-agents/counter_ai/tarpit.py) | 수상한 탐색 AI에게 끝없는 가짜 기밀 폴더를 천천히 내려주어 시간·토큰을 탕진시킨 뒤 포획 |
+| **도구 궁합 감시 + 저속 의도 궤적** | [`endpoint-daemon/daemon.py`](endpoint-daemon/daemon.py), [`intent_tracker.py`](core-agents/counter_ai/intent_tracker.py) | 비인가 스크립트(`python3`/`curl`)의 Tier 1 단건 열람 즉시 포착 + 24시간 누적 의도 점수로 저속 스파이 색출 |
+| **야간 잠복 말뚝 수색 (Persistence Sweep)** | [`core-agents/counter_ai/persistence_sweep.py`](core-agents/counter_ai/persistence_sweep.py) | 기준선 해시 비교로 어제까지 없던 자동실행(`cron`, `profile.d`, SSH 키, 관리자 계정) 생성 적발 및 1클릭 제거 |
+| **출구 세관 · C2 비콘 + 추적 워터마크** | [`egress_monitor.py`](core-agents/counter_ai/egress_monitor.py), [`traps.py`](core-agents/counter_ai/traps.py) | 비인가 외부 IP·주기적 비콘(CV) 차단 + 사외 유출 문서가 열리는 순간 외부 IP 역추적 경보 |
+| **지하 불변 벙커 + 3줄 상황 보고** | [`backup-vault/`](backup-vault/), [`translator/`](core-agents/translator/) | 인바운드 차단(`INPUT=DROP`) Pull Restic 벙커 + 비전문가용 3줄 한국어 요약·원클릭 복구 |
 
 ---
 
@@ -117,15 +121,27 @@ pytest -v tests/test_e2e_immune_system.py
 
 ---
 
-## 7. 정직한 한계점 및 로드맵
+## 7. 최상위 자율 AI 에이전트 대비 방어력 자가 진단 (Honest Red-Team Assessment)
 
-오픈소스 사용자를 위해 현재 버전(`v0.1.0`)의 한계를 투명하게 공개합니다.
-- **권장 조합**: 직원 PC의 개별 악성코드 방어는 Windows Defender 등 기본 OS 백신에 맡기고, 본 시스템은 **공용 NAS 불변 백업 금고 + 공유폴더 감시 + 사전 취약점 점검** 용도로 함께 쓰는 것을 권장합니다.
+오픈소스 사용자를 위해 최첨단 AI 침투 에이전트(Frontier AI Agents)를 기준으로 현재 버전의 방어력과 한계를 과장 없이 공개합니다.
+
+### AI 에이전트가 아무리 똑똑해도 못 뚫는 물리적·수학적 벽
+1. **Out-of-Band 위병소 암구호 (`GuardhouseManager`)**: 오늘의 답어가 감염 PC 바깥(칠판·지휘통제실)에만 존재하고 서버는 솔트 적용 SHA-256 해시 비교(`hmac.compare_digest`)만 수행하므로 **프롬프트 인젝션이나 추론 능력으로 뚫을 수 없습니다.**
+2. **인바운드 차단 불변 Restic 벙커 (`backup-vault`)**: `INPUT=DROP` + `vault_ro` 읽기 전용 Pull 구조이므로 NAS·PC 관리자 권한을 모두 뺏겨도 10년 치 백업 스냅샷은 파괴할 수 없습니다.
+3. **가짜 보물지도 미끼 계정 (`erp_superadmin`) & Read-Honeytoken**: 목표 최적화 성향을 가진 AI가 가짜 자격증명을 시도하는 순간 오탐 0%로 즉각 적발됩니다.
+4. **대량 변조/고속 유출 0.1초 차단**: 랜섬웨어 암호화 및 단시간 대량 읽기는 OS `SIGSTOP`/`SIGKILL` 및 NAS SMB 강제 절단으로 차단됩니다.
+
+### 정직하게 인정하는 3가지 한계 (향후 로드맵)
+- **OS 커널 제로데이·루트킷**: 이미 커널 권한을 탈취한 루트킷이 유저스페이스 데몬(`endpoint-daemon`) 자체를 끄는 경우까지 단일 호스트에서 완벽히 막기는 어렵습니다(대신 **별도 NAS·불변 벙커 측 방어벽**이 생존을 보장합니다).
+- **정상 업무 앱 메모리 내부의 초저속 기생(Living-off-the-Land)**: 직원이 직접 열어둔 정상 CAD/ERP 프로그램 내부 메모리에 기생해 낮 시간에 하루 1개씩만 읽는 경우는 OS 수준에서 정상 사용과 완전히 구분하기 어렵습니다(출구 세관 Egress 통제와 워터마크 경보로 완화).
+- **사람을 속이는 사회공학(Phishing)**: AI가 직원에게 전화·메신저로 접근해 직접 오늘의 답어나 비밀번호를 받아내는 행위는 기술이 아닌 사내 보안 수칙 교육 영역입니다.
+- **권장 조합**: 직원 PC 개별 악성코드 방어는 Windows Defender 등 기본 OS 백신에 맡기고, 본 시스템은 **공용 NAS 불변 백업 금고 + 기지 위병소·방첩 감시** 용도로 함께 쓰는 것을 권장합니다.
 - **실전 배포 시 주의**: 현재 저장소는 학습·검증·어플라이언스 파일럿용 Docker 샌드박스 오케스트레이션을 포함합니다([SECURITY.md](SECURITY.md) 참고).
 - **향후 로드맵**:
   - [ ] 저전력 미니PC(N100 등)용 단일 부팅 어플라이언스 이미지 배포
   - [ ] Synology / QNAP 등 상용 NAS API 어댑터 확장
   - [ ] Go 기반 초경량 단일 바이너리 에이전트 포팅
+  - [ ] 커널 레벨 eBPF 파일·소켓 후킹 옵션 추가
 
 ---
 

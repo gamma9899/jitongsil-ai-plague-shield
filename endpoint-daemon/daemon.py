@@ -60,6 +60,23 @@ HIGH_ENTROPY_THRESHOLD = 7.5
 VELOCITY_WINDOW_SECONDS = 5.0
 MASS_READ_WINDOW_SECONDS = 10.0
 MASS_READ_FILE_THRESHOLD = 5
+SUSPICIOUS_READ_PROCESSES = frozenset(
+    {
+        "python",
+        "python3",
+        "curl",
+        "wget",
+        "rclone",
+        "scp",
+        "sftp",
+        "nc",
+        "ncat",
+        "bash",
+        "sh",
+        "powershell",
+        "cmd.exe",
+    }
+)
 
 
 class AnomalyDetectorHandler(FileSystemEventHandler):
@@ -73,6 +90,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         tier_map: Dict[str, FolderTier],
         events_log_path: Path,
         host_name: Optional[str] = None,
+        script_read_check: bool = True,
     ) -> None:
         super().__init__()
         self.watch_root = watch_root.resolve()
@@ -82,6 +100,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         self.events_log_path = events_log_path
         self.events_log_path.parent.mkdir(parents=True, exist_ok=True)
         self.host_name = host_name or socket.gethostname()
+        self.script_read_check = script_read_check
 
         # Sliding window of recent write events per folder: deque of (ts, path, entropy)
         self.recent_writes: Dict[str, Deque[Tuple[float, Path, float]]] = {}
@@ -178,7 +197,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             self._record_event(event)
             return
 
-        # Skip hidden files & write-canary for mass-read counting
+        # Skip hidden files & write-canary for read/mass-read inspection
         if target_path.name.startswith(".") or target_path.name == READ_HONEYTOKEN_FILENAME:
             return
 
@@ -190,7 +209,48 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         if not is_protected_scope:
             return
 
-        # Case B: Silent Mass-Read Exfiltration on Tier 1 / Cold Archive files
+        # Case B: Single-file Tier 1 read by an unauthorized CLI/script tool (tool mismatch)
+        if self.script_read_check and sensitivity == MonitoringSensitivity.MAXIMUM:
+            proc_info = identify_suspect_process(target_path, allowed_procs)
+            if (
+                proc_info.confidence in ("open_file", "cmdline")
+                and proc_info.pid is not None
+                and proc_info.name not in allowed_procs
+                and proc_info.name in SUSPICIOUS_READ_PROCESSES
+            ):
+                if proc_info.pid in self.handled_pids:
+                    return
+                pause_note = self.responder.pause_process(proc_info.pid)
+                self.handled_pids.add(proc_info.pid)
+                event = AnomalyEvent(
+                    host=self.host_name,
+                    target_path=str(target_path),
+                    folder_tier=tier,
+                    signals=[
+                        AnomalySignalType.TIER1_SCRIPT_READ,
+                        AnomalySignalType.PROCESS_FOLDER_MISMATCH,
+                    ],
+                    process_pid=proc_info.pid,
+                    process_name=proc_info.name,
+                    process_cmdline=proc_info.cmdline,
+                    modified_file_count=1,
+                    window_seconds=0.0,
+                    cold_file_age_days=baseline.age_days if baseline else None,
+                    canary_triggered=False,
+                    challenge_required=True,
+                    risk_score=82,
+                    stage=ResponseStage.STAGE_1_PAUSE,
+                    action_taken=(
+                        f"{pause_note}; 핵심 폴더({folder_key}) 비인가 스크립트({proc_info.name}) "
+                        "단건 열람 적발 — 위병소 암구호 수하 발동"
+                    ),
+                    dry_run=self.responder.dry_run,
+                    recoverable_files=[],
+                )
+                self._record_event(event)
+                return
+
+        # Case C: Silent Mass-Read Exfiltration on Tier 1 / Cold Archive files
         read_window = self.recent_reads.setdefault(folder_key, deque())
         read_window.append((now, target_path))
         while read_window and (now - read_window[0][0]) > MASS_READ_WINDOW_SECONDS:
@@ -420,6 +480,7 @@ def run_daemon(
     events_log: Path,
     dry_run: bool,
     duration_seconds: float = 0.0,
+    script_read_check: bool = True,
 ) -> int:
     """Start real-time watchdog daemon with CoW baseline and 3-stage response."""
     tier_map = load_tier_map(policy_file)
@@ -439,6 +500,7 @@ def run_daemon(
         responder=responder,
         tier_map=tier_map,
         events_log_path=events_log,
+        script_read_check=script_read_check,
     )
 
     observer = Observer()
@@ -493,6 +555,11 @@ def parse_args() -> argparse.Namespace:
         default=0.0,
         help="Optional run duration in seconds (0 = run until SIGTERM/SIGINT).",
     )
+    parser.add_argument(
+        "--no-script-read-pause",
+        action="store_true",
+        help="Skip single-file script read SIGSTOP so write-encryption CoW drills can execute writes.",
+    )
     return parser.parse_args()
 
 
@@ -508,6 +575,7 @@ def main() -> int:
         events_log=Path(args.events_log),
         dry_run=dry_run,
         duration_seconds=args.duration,
+        script_read_check=not args.no_script_read_pause,
     )
 
 

@@ -92,6 +92,13 @@ class AnomalySignalType(str, Enum):
     UNKNOWN_SMB_OR_CANARY = "unknown_smb_or_canary"
     READ_HONEYTOKEN_TRIGGERED = "read_honeytoken_triggered"
     MASS_READ_EXFILTRATION = "mass_read_exfiltration"
+    HONEY_CREDENTIAL_USED = "honey_credential_used"
+    CANARY_WATERMARK_OPENED = "canary_watermark_opened"
+    TARPIT_INTRUSION_TRAPPED = "tarpit_intrusion_trapped"
+    INTENT_TRAJECTORY_EXCEEDED = "intent_trajectory_exceeded"
+    TIER1_SCRIPT_READ = "tier1_script_read"
+    PERSISTENCE_ANCHOR_DRIFT = "persistence_anchor_drift"
+    EGRESS_BEACON_ANOMALY = "egress_beacon_anomaly"
 
 
 class ResponseStage(str, Enum):
@@ -117,6 +124,8 @@ class PlaybookActionType(str, Enum):
     TERMINATE_AND_RECOVER = "terminate_and_recover"
     AUTO_REMEDIATE_HOLE = "auto_remediate_hole"
     ROLLBACK_REMEDIATION = "rollback_remediation"
+    REMOVE_PERSISTENCE_IMPLANT = "remove_persistence_implant"
+    BLOCK_EGRESS_DESTINATION = "block_egress_destination"
     ACKNOWLEDGE_ONLY = "acknowledge_only"
 
 
@@ -415,5 +424,92 @@ class GuardhouseChallenge(BaseModel):
     attempts: int = Field(default=0, ge=0)
     max_attempts: int = Field(default=3, ge=1, le=5)
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class PersistenceAnchor(BaseModel):
+    """Snapshot record of a host persistence anchor (cron, profile.d, ssh key, privileged user)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: Literal["cron", "profile_d", "ssh_key", "privileged_user"]
+    path: str
+    sha256: str
+    summary: str = Field(default="")
+
+
+class PersistenceDriftReport(BaseModel):
+    """Comparison between baseline and current host persistence anchors."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sweep_id: str = Field(default_factory=lambda: new_id("sweep"))
+    host: str
+    swept_at: datetime = Field(default_factory=utc_now)
+    baseline_count: int = Field(default=0, ge=0)
+    current_count: int = Field(default=0, ge=0)
+    added_anchors: List[PersistenceAnchor] = Field(default_factory=list)
+    modified_anchors: List[PersistenceAnchor] = Field(default_factory=list)
+    removed_anchors: List[PersistenceAnchor] = Field(default_factory=list)
+    clean: bool = Field(default=True)
+    summary_ko: str
+
+
+class EgressObservation(BaseModel):
+    """Outbound connection allowlist + C2 beacon periodicity assessment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    host: str
+    process_pid: Optional[int] = Field(default=None)
+    process_name: str = Field(default="unknown")
+    remote_ip: str
+    remote_port: int = Field(..., ge=0, le=65535)
+    timestamps: List[float] = Field(default_factory=list)
+    bytes_sent: int = Field(default=0, ge=0)
+    allowed: bool = Field(default=True)
+    beacon_regularity_cv: Optional[float] = Field(default=None, ge=0.0)
+    verdict: Literal["allowed", "unknown_egress", "c2_beacon_suspected"] = Field(
+        default="allowed"
+    )
+    detail_ko: str = Field(default="")
+
+
+class TarpitSessionSummary(BaseModel):
+    """AI Tarpit Maze session metrics showing wasted attacker time & burned LLM tokens."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+    depth_reached: int = Field(default=0, ge=0)
+    requests_trapped: int = Field(default=0, ge=0)
+    wasted_seconds: float = Field(default=0.0, ge=0.0)
+    estimated_tokens_burned: int = Field(default=0, ge=0)
+    paths_probed: List[str] = Field(default_factory=list)
+    alert_emitted: bool = Field(default=False)
+
+
+class IntentStep(BaseModel):
+    """Single low-and-slow signal contributing to an actor's cumulative intent score."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    timestamp: datetime = Field(default_factory=utc_now)
+    signal: AnomalySignalType
+    points: int = Field(..., ge=0)
+    detail: str = Field(default="")
+
+
+class IntentActorProfile(BaseModel):
+    """Rolling behavioral intent score profile for slow-moving AI spies."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    actor_key: str
+    host: str
+    cumulative_score: int = Field(default=0, ge=0)
+    threshold_exceeded: bool = Field(default=False)
+    stage_recommended: ResponseStage = Field(default=ResponseStage.STAGE_1_PAUSE)
+    steps: List[IntentStep] = Field(default_factory=list)
+
 
 

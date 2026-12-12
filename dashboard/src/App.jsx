@@ -460,6 +460,10 @@ export default function App() {
               <p className="mt-0.5 text-xs text-slate-500">
                 내부 직원은 오늘의 암구호(답어)를 3초 만에 입력해 작업을 정상 재개하고, 비인가 AI 에이전트는 3회 오답 시 즉시 NAS 연결이 절단됩니다.
               </p>
+              <p className="mt-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 py-1.5 text-[11px] font-medium text-indigo-900">
+                {status?.guardhouse_out_of_band_warning_ko ||
+                  "오늘의 답어는 직원 PC·공유폴더에 저장 금지 — 공장 칠판·아침 조회·지휘통제실 별도 기기로만 공유해 PC 권한 탈취(Assume Breach)에도 뚫리지 않습니다."}
+              </p>
             </div>
             {guardhouseBrief && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3.5 py-2.5 text-xs">
@@ -572,9 +576,254 @@ export default function App() {
             <div className="mt-3 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/30 px-4 py-3 text-xs text-slate-600">
               평소에는 직원의 업무를 전혀 방해하지 않습니다. 아래{" "}
               <strong>5. AI 스파이 함정(Read-Honeytoken)</strong> 또는{" "}
-              <strong>5-2. AI 스파이 대량유출 훈련</strong>을 누르면 즉각 위병소 수하가 발동합니다.
+              <strong>AI 스파이·잠복 방첩 훈련</strong> 버튼을 누르면 즉각 작전이 개시됩니다.
             </div>
           )}
+        </section>
+
+        {/* Counter-AI & Anti-APT Room (가짜 계정 · 미로 · 단건 스크립트 · 저속 궤적 · 잠복 말뚝 · 출구 세관) */}
+        <section className="rounded-2xl border-2 border-slate-300 bg-white p-5 shadow-xs">
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-0.5 text-xs font-bold text-white">
+                <Crosshair className="h-3.5 w-3.5 text-amber-400" />
+                대(對) AI 스파이 · 장기 잠복 방첩 작전실 (Counter-AI &amp; Anti-APT)
+              </div>
+              <h2 className="mt-1.5 text-base font-bold text-slate-900">
+                직원 권한 탈취·장기 잠복(APT) 역공 6대 방어망
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                목표 지향형 해킹 AI의 탐욕(가짜 계정·미로)과 장기 잠복의 필수 흔적(스크립트 단건 열람·재부팅 말뚝·외부 비콘·워터마크)을 0.1초 규칙으로 색출합니다.
+              </p>
+            </div>
+            <span className="shrink-0 rounded-lg bg-slate-100 px-3 py-1.5 font-mono text-xs font-semibold text-slate-700">
+              워터마크 감시 {status?.watermark_registry_count ?? 2}개 활성
+            </span>
+          </div>
+
+          {/* 6 Counter-AI / Anti-APT Drill Buttons */}
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            <button
+              type="button"
+              onClick={() =>
+                runAction("가짜 계정 덫 훈련 (오탐 0%)", "/api/sandbox/simulate-ai-spy", {
+                  mode: "honey_cred",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-rose-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              가짜 계정 덫 (오탐 0% 격멸)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runAction("단건 스크립트 열람 훈련", "/api/sandbox/simulate-ai-spy", {
+                  mode: "stealth_read",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-amber-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              단건 스크립트 열람 (Tier 1 도구 이탈)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runAction("AI 늪지대 미로 포획", "/api/sandbox/simulate-ai-spy", {
+                  mode: "tarpit",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-indigo-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              늪지대 미로 (AI Tarpit 토큰 탕진)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runAction("잠복 말뚝 수색 훈련", "/api/sandbox/simulate-ai-spy", {
+                  mode: "persistence_implant",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-50"
+            >
+              <Radar className="h-3.5 w-3.5" />
+              잠복 말뚝 수색 (Persistence Drift)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runAction("출구 세관·C2 비콘 훈련", "/api/sandbox/simulate-ai-spy", {
+                  mode: "c2_beacon",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              <Zap className="h-3.5 w-3.5" />
+              출구 세관 · C2 비콘 탐지
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runAction("유출 워터마크 경보 훈련", "/api/sandbox/simulate-ai-spy", {
+                  mode: "watermark_leak",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-fuchsia-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-fuchsia-800 disabled:opacity-50"
+            >
+              <Scissors className="h-3.5 w-3.5" />
+              유출 워터마크 경보 (외부 열람)
+            </button>
+          </div>
+
+          {/* 4 Live Counter-AI / Anti-APT Telemetry Cards */}
+          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+            {/* Intent Trajectory Scoreboard */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-xs font-bold text-slate-800">
+                1) 저속 잠복 의도 궤적 점수표 (24h 누적)
+              </div>
+              {status?.intent_profiles?.length > 0 ? (
+                <ul className="mt-2 space-y-1.5 text-xs">
+                  {status.intent_profiles.slice(-4).map((prof) => (
+                    <li
+                      key={prof.actor_key}
+                      className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-slate-200"
+                    >
+                      <span className="font-mono text-[11px] text-slate-700">
+                        {prof.actor_key} ({prof.steps.length}단계)
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          prof.threshold_exceeded
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {prof.cumulative_score}점
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  이상 행동이 누적되면 저속 스파이 행위자의 의도 점수가 자동 합산됩니다.
+                </p>
+              )}
+            </div>
+
+            {/* AI Tarpit Maze Telemetry */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-xs font-bold text-slate-800">
+                2) AI 늪지대 미로(Tarpit) 포획 현황
+              </div>
+              {status?.tarpit_sessions?.length > 0 ? (
+                <div className="mt-2 space-y-1.5 text-xs">
+                  {status.tarpit_sessions.map((ts) => (
+                    <div
+                      key={ts.client_id}
+                      className="rounded-lg bg-white px-2.5 py-2 ring-1 ring-slate-200"
+                    >
+                      <div className="flex items-center justify-between font-mono text-[11px]">
+                        <span className="font-bold text-indigo-800">{ts.client_id}</span>
+                        <span className="text-rose-700">
+                          {ts.requests_trapped}회 유인 · ~{ts.estimated_tokens_burned} 토큰 탕진
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  수상한 탐색 에이전트가 미로 엔드포인트에 진입하면 깊이·낭비 토큰이 집계됩니다.
+                </p>
+              )}
+            </div>
+
+            {/* Persistence Sweep Result */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">
+                  3) 잠복 말뚝(Persistence) 기준선 수색
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => runAction("잠복 말뚝 정기 수색", "/api/persistence/sweep")}
+                    disabled={Boolean(busyAction)}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    정기 수색
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runAction("모의 잠복 말뚝 제거", "/api/persistence/remove-implant")
+                    }
+                    disabled={Boolean(busyAction)}
+                    className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                  >
+                    1클릭 제거
+                  </button>
+                </div>
+              </div>
+              {status?.persistence_report ? (
+                <p
+                  className={`mt-2 text-xs font-medium ${
+                    status.persistence_report.clean ? "text-emerald-700" : "text-rose-700"
+                  }`}
+                >
+                  {status.persistence_report.summary_ko}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  재부팅 자동실행·cron·계정 변조를 기준선 해시와 비교합니다.
+                </p>
+              )}
+            </div>
+
+            {/* Egress & C2 Beacon */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">
+                  4) 출구 세관(Egress) &amp; C2 비콘 감시
+                </span>
+                <button
+                  type="button"
+                  onClick={() => runAction("실시간 출구 세관 점검", "/api/egress/inspect")}
+                  disabled={Boolean(busyAction)}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  출구 점검
+                </button>
+              </div>
+              <div className="mt-2 space-y-1 text-[11px]">
+                {status?.egress_blocklist?.length > 0 && (
+                  <div className="font-mono text-rose-700">
+                    차단 등록됨: {status.egress_blocklist.join(", ")}
+                  </div>
+                )}
+                {status?.egress_observations?.length > 0 ? (
+                  status.egress_observations.slice(-3).map((obs, idx) => (
+                    <div key={idx} className="text-slate-700">
+                      • {obs.detail_ko}
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-slate-500">
+                    비인가 외부 IP 및 주기적 C2 비콘을 실시간 분석합니다.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
         </section>
 
         {/* One-Click Vaccine Control Bar */}

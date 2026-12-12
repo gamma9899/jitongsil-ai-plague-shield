@@ -493,3 +493,237 @@ def test_guardhouse_challenge_response_pass_and_lockout() -> None:
     assert newly_locked4 is False
     assert u4.status == "locked_out"
 
+
+def test_honey_credential_log_parser_and_watermark_tripwire() -> None:
+    """Verify 0%-FP Honey-Credential Samba log detection and Canary Watermark tripwire."""
+    from counter_ai import (
+        CanaryWatermarkRegistry,
+        HONEY_SMB_USER,
+        build_honey_credential_event,
+        parse_samba_honey_auth_logs,
+    )
+
+    sample_log = (
+        "Auth: [SMB2,(null)] user [WORKGROUP]\\[admin] status [NT_STATUS_OK]\n"
+        f"Auth: [SMB2,(null)] user [WORKGROUP]\\[{HONEY_SMB_USER}] status [NT_STATUS_NO_SUCH_USER] "
+        "remote host [ipv4:172.28.0.20:49210]\n"
+    )
+    hits = parse_samba_honey_auth_logs(sample_log)
+    assert len(hits) == 1
+    assert hits[0]["client_ip"] == "172.28.0.20"
+
+    hc_ev = build_honey_credential_event(hits[0])
+    assert AnomalySignalType.HONEY_CREDENTIAL_USED in hc_ev.signals
+    assert hc_ev.stage == ResponseStage.STAGE_2_KILL
+    assert hc_ev.challenge_required is False
+
+    offline_factory = LLMFactory(LLMConfig(provider="ollama", mock_mode=True))
+    hc_rpt, _ = translate_anomaly_event(hc_ev, llm_factory=offline_factory)
+    hc_actions = [b.action for b in hc_rpt.recommended_playbooks]
+    assert PlaybookActionType.RESUME_PROCESS not in hc_actions
+    assert PlaybookActionType.VERIFY_CHALLENGE_AND_RESUME not in hc_actions
+
+    registry = CanaryWatermarkRegistry()
+    wm_ev = registry.trigger_tripwire("SME-WM-TIER1-DRAWING-001", external_ip="198.51.100.99")
+    assert AnomalySignalType.CANARY_WATERMARK_OPENED in wm_ev.signals
+    assert wm_ev.source_ip == "198.51.100.99"
+    assert wm_ev.stage == ResponseStage.STAGE_2_KILL
+
+
+def test_ai_tarpit_maze_burns_tokens_and_emits_alert() -> None:
+    """Verify AI Tarpit feeds nested decoys, burns tokens, and emits Stage 2 alert on threshold."""
+    from counter_ai import AITarpitMaze
+
+    maze = AITarpitMaze(stall_seconds=0.0, alert_depth_threshold=3)
+    _, sum1, ev1 = maze.probe("172.28.0.20", "vault/root", apply_stall=False)
+    _, sum2, ev2 = maze.probe("172.28.0.20", "vault/root/shard_2", apply_stall=False)
+    payload3, sum3, ev3 = maze.probe(
+        "172.28.0.20", "vault/root/shard_2/shard_3", apply_stall=False
+    )
+
+    assert ev1 is None and sum1.alert_emitted is False
+    assert ev2 is None and sum2.alert_emitted is False
+    assert ev3 is not None
+    assert AnomalySignalType.TARPIT_INTRUSION_TRAPPED in ev3.signals
+    assert ev3.stage == ResponseStage.STAGE_2_KILL
+    assert sum3.requests_trapped == 3
+    assert sum3.estimated_tokens_burned >= 360
+    assert "auxiliary_notice" in payload3
+
+
+def test_low_and_slow_intent_trajectory_cumulative_detection() -> None:
+    """Verify slow multi-step recon stays below single-window rules yet triggers Intent Tracker."""
+    from counter_ai import IntentTrajectoryTracker
+
+    tracker = IntentTrajectoryTracker(pause_threshold=70, kill_threshold=95, window_seconds=86400.0)
+    t0 = 1700000000.0
+
+    prof1, ev1 = tracker.record_step(
+        actor_key="pc-07",
+        host="victim-pc",
+        signal=AnomalySignalType.PROCESS_FOLDER_MISMATCH,
+        detail="slow step 1",
+        now_ts=t0,
+    )
+    assert prof1.cumulative_score == 35
+    assert ev1 is None
+
+    prof2, ev2 = tracker.record_step(
+        actor_key="pc-07",
+        host="victim-pc",
+        signal=AnomalySignalType.TIER1_SCRIPT_READ,
+        detail="slow step 2 (+30m)",
+        now_ts=t0 + 1800,
+    )
+    assert prof2.cumulative_score == 75
+    assert ev2 is not None
+    assert AnomalySignalType.INTENT_TRAJECTORY_EXCEEDED in ev2.signals
+    assert ev2.stage == ResponseStage.STAGE_1_PAUSE
+    assert ev2.challenge_required is True
+
+    prof3, ev3 = tracker.record_step(
+        actor_key="pc-07",
+        host="victim-pc",
+        signal=AnomalySignalType.EGRESS_BEACON_ANOMALY,
+        detail="slow step 3 (+60m)",
+        now_ts=t0 + 3600,
+    )
+    assert prof3.cumulative_score == 120
+    assert ev3 is not None
+    assert ev3.stage == ResponseStage.STAGE_2_KILL
+    assert ev3.challenge_required is False
+
+
+def test_single_file_tier1_script_read_detection(tmp_path: Path) -> None:
+    """Verify reading even 1 Tier 1 file via python3 script triggers TIER1_SCRIPT_READ."""
+    import subprocess
+    import psutil
+
+    watch_root = tmp_path / "nas_share"
+    tier1_dir = watch_root / "01_납품도면_최종"
+    tier1_dir.mkdir(parents=True)
+    dwg = tier1_dir / "drawing_single_secret.dwg"
+    dwg.write_bytes(b"AC1027_CONFIDENTIAL_CAD" * 16)
+
+    shadow_root = tmp_path / "shadow"
+    cow = CoWShadowManager(watch_root=watch_root, shadow_root=shadow_root)
+    cow.build_baseline_and_plant_canaries(tier1_folders={"/01_납품도면_최종"})
+
+    tier1_policy = FolderTier(
+        folder_path="/01_납품도면_최종",
+        tier=TierLevel.TIER_1_CRITICAL,
+        business_criticality_score=95,
+        irreplaceability_score=95,
+        lifecycle_signal_score=90,
+        value_density_score=85,
+        reference_centrality_score=90,
+        composite_score=92.0,
+        total_size_bytes=4096,
+        file_count=1,
+        oldest_mtime_days=10,
+        backup_included=True,
+        rationale_ko="테스트용 핵심 폴더",
+    )
+    handler = AnomalyDetectorHandler(
+        watch_root=watch_root,
+        cow_manager=cow,
+        responder=AutomatedResponder(dry_run=True, cow_manager=cow),
+        tier_map={"/01_납품도면_최종": tier1_policy},
+        events_log_path=tmp_path / "events_stealth.jsonl",
+        host_name="test-pc",
+    )
+
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            f"import time; f = open({str(dwg)!r}, 'rb'); _ = f.read(16); time.sleep(4.0)",
+        ]
+    )
+    try:
+        ps_child = psutil.Process(child.pid)
+        for _ in range(25):
+            if any(of.path == str(dwg.resolve()) for of in ps_child.open_files()):
+                break
+            time.sleep(0.05)
+        handler._evaluate_read_open(dwg)
+    finally:
+        child.terminate()
+        child.wait(timeout=3.0)
+
+    assert len(handler.emitted_events) == 1
+    ev = handler.emitted_events[0]
+    assert AnomalySignalType.TIER1_SCRIPT_READ in ev.signals
+    assert ev.stage == ResponseStage.STAGE_1_PAUSE
+    assert ev.challenge_required is True
+    assert ev.modified_file_count == 1
+
+
+def test_persistence_sweep_baseline_diff_detects_new_implant(tmp_path: Path) -> None:
+    """Verify baseline diff detects new persistence implants with clean initial baseline."""
+    from counter_ai import PersistenceSweepManager, scan_persistence_anchors_local
+
+    cron_dir = tmp_path / "cron"
+    profile_dir = tmp_path / "profile.d"
+    ssh_file = tmp_path / "authorized_keys"
+    passwd_file = tmp_path / "passwd"
+    cron_dir.mkdir()
+    profile_dir.mkdir()
+    (profile_dir / "00-base.sh").write_text("export PATH=/usr/bin\n", encoding="utf-8")
+    ssh_file.write_text("", encoding="utf-8")
+    passwd_file.write_text("root:x:0:0:root:/root:/bin/sh\n", encoding="utf-8")
+
+    dir_map = {"cron": cron_dir, "profile_d": profile_dir, "ssh_key": ssh_file}
+    mgr = PersistenceSweepManager()
+
+    base_anchors = scan_persistence_anchors_local(dir_map, passwd_file=passwd_file)
+    rep_clean, ev_clean = mgr.sweep("victim-pc", base_anchors)
+    assert rep_clean.clean is True
+    assert ev_clean is None
+
+    (profile_dir / "99-evil-implant.sh").write_text("# implant\n", encoding="utf-8")
+    curr_anchors = scan_persistence_anchors_local(dir_map, passwd_file=passwd_file)
+    rep_drift, ev_drift = mgr.sweep("victim-pc", curr_anchors)
+
+    assert rep_drift.clean is False
+    assert len(rep_drift.added_anchors) == 1
+    assert ev_drift is not None
+    assert AnomalySignalType.PERSISTENCE_ANCHOR_DRIFT in ev_drift.signals
+    assert ev_drift.stage == ResponseStage.STAGE_1_PAUSE
+
+
+def test_egress_allowlist_and_periodic_c2_beacon_detection() -> None:
+    """Verify allowed internal traffic passes while periodic unapproved beacons fail closed."""
+    from counter_ai import analyze_egress_observations, compute_beacon_cv
+
+    cv = compute_beacon_cv([100.0, 105.0, 110.0, 115.0, 120.0])
+    assert cv is not None and cv <= 0.05
+
+    conns = [
+        {
+            "process_pid": 1001,
+            "process_name": "smbd",
+            "remote_ip": "172.28.0.10",
+            "remote_port": 445,
+            "timestamps": [100.0, 102.0],
+            "bytes_sent": 4096,
+        },
+        {
+            "process_pid": 2002,
+            "process_name": "python3",
+            "remote_ip": "198.51.100.42",
+            "remote_port": 4444,
+            "timestamps": [100.0, 105.0, 110.0, 115.0, 120.0],
+            "bytes_sent": 256,
+        },
+    ]
+    obs, evs = analyze_egress_observations("victim-pc", conns)
+    assert obs[0].verdict == "allowed"
+    assert obs[0].allowed is True
+    assert obs[1].verdict == "c2_beacon_suspected"
+    assert obs[1].allowed is False
+    assert len(evs) == 1
+    assert AnomalySignalType.EGRESS_BEACON_ANOMALY in evs[0].signals
+    assert evs[0].stage == ResponseStage.STAGE_2_KILL
+
+

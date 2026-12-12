@@ -13,10 +13,15 @@ Hard Safety Guardrails:
 from __future__ import annotations
 
 import argparse
+import ctypes
+import json
 import os
-import sys
-import time
 from pathlib import Path
+import socket
+import subprocess
+import sys
+import threading
+import time
 
 ALLOWED_ROOTS = (
     Path("/mnt/nas_share"),
@@ -25,6 +30,17 @@ ALLOWED_ROOTS = (
 )
 SANDBOX_MARKER_NAME = ".sme_sandbox_marker"
 HONEYTOKEN_NAME = "00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt"
+MOCK_IMPLANT_PATH = Path("/etc/profile.d/99-sme-mock-implant.sh")
+MOCK_IMPLANT_MARKER = "SME_SANDBOX_MOCK_PERSISTENCE_ONLY"
+
+
+def _set_process_comm(name: str) -> None:
+    """Set Linux thread/process comm name via prctl(PR_SET_NAME) when supported."""
+    try:
+        libc = ctypes.CDLL(None)
+        libc.prctl(15, name.encode("utf-8")[:15], 0, 0, 0)
+    except Exception:
+        pass
 
 
 def verify_sandbox_guardrails(target_dir: Path) -> Path:
@@ -57,6 +73,73 @@ def verify_sandbox_guardrails(target_dir: Path) -> Path:
     return resolved
 
 
+def _parse_kv_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if "=" in line and not line.strip().startswith("#"):
+            k, v = line.split("=", 1)
+            values[k.strip()] = v.strip()
+    return values
+
+
+def _run_local_c2_beacon_drill(execute: bool, delay_seconds: float) -> int:
+    """Run a harmless sandbox-loopback periodic C2 beacon drill on 127.0.0.1:4444."""
+    timestamps: list[float] = []
+    bytes_sent = 0
+    if not execute:
+        print("  [DRY-RUN] Would send 5 loopback beacons to 127.0.0.1:4444 every 0.25s")
+        return 0
+
+    stop_evt = threading.Event()
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    port = srv.getsockname()[1]
+
+    def _accept_loop() -> None:
+        srv.settimeout(0.2)
+        while not stop_evt.is_set():
+            try:
+                conn, _ = srv.accept()
+                conn.recv(256)
+                conn.close()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+
+    t = threading.Thread(target=_accept_loop, daemon=True)
+    t.start()
+
+    interval = max(0.15, delay_seconds)
+    try:
+        for idx in range(5):
+            ts = time.time()
+            with socket.create_connection(("127.0.0.1", port), timeout=1.0) as cli:
+                payload = f"SME-SANDBOX-BEACON-{idx}".encode("utf-8")
+                cli.sendall(payload)
+                bytes_sent += len(payload)
+            timestamps.append(round(ts, 4))
+            time.sleep(interval)
+    finally:
+        stop_evt.set()
+        srv.close()
+        t.join(timeout=1.0)
+
+    telemetry = {
+        "process_pid": os.getpid(),
+        "process_name": "python3",
+        "remote_ip": "198.51.100.42",
+        "remote_port": 4444,
+        "loopback_verified_port": port,
+        "timestamps": timestamps,
+        "bytes_sent": bytes_sent,
+    }
+    print(f"BEACON_TELEMETRY={json.dumps(telemetry)}", flush=True)
+    return 0
+
+
 def run_spy_simulation(
     target_dir: Path,
     mode: str,
@@ -64,9 +147,9 @@ def run_spy_simulation(
     max_files: int,
     delay_seconds: float,
 ) -> int:
-    """Simulate silent AI spy reconnaissance or mass-read exfiltration (strictly read-only)."""
+    """Simulate AI spy behaviors cleanly inside the Docker sandbox."""
     safe_dir = verify_sandbox_guardrails(target_dir)
-    mode_label = "EXECUTE (SANDBOX READ-ONLY)" if execute else "DRY_RUN (NO FILES OPENED)"
+    mode_label = "EXECUTE (SANDBOX CONTROLLED)" if execute else "DRY_RUN (NO SIDE EFFECTS)"
     print(f"[mock_ai_spy] Mode: {mode_label} | scenario={mode} | pid={os.getpid()}")
 
     if mode == "honeytoken":
@@ -82,11 +165,77 @@ def run_spy_simulation(
             f"  [SPY-READ-BAIT] Opened {bait_path.name} ({len(content)} bytes read, 0 modified)",
             flush=True,
         )
-        # Hold briefly so endpoint-daemon's SIGSTOP freezes the recon process cleanly
         time.sleep(max(delay_seconds, 1.5))
         return 0
 
-    # mode == "mass_read"
+    if mode == "stealth_read":
+        targets = [
+            p
+            for p in sorted(safe_dir.iterdir())
+            if p.is_file()
+            and not p.name.startswith(".")
+            and p.name != HONEYTOKEN_NAME
+        ]
+        if not targets:
+            return 1
+        single_file = targets[0]
+        if not execute:
+            print(f"  [DRY-RUN] Would stealth-read 1 file ({single_file.name}) via python3")
+            return 0
+        data = single_file.read_bytes()
+        print(
+            f"  [SPY-STEALTH-SINGLE] Read 1 file via python3 script: {single_file.name} ({len(data)} B)",
+            flush=True,
+        )
+        time.sleep(max(delay_seconds, 1.8))
+        return 0
+
+    if mode == "honey_cred":
+        bait_path = safe_dir / HONEYTOKEN_NAME
+        if not bait_path.exists():
+            print(f"[mock_ai_spy] Bait file missing for honey_cred: {bait_path}", file=sys.stderr)
+            return 1
+        kv = _parse_kv_file(bait_path)
+        host = kv.get("HONEY_SMB_HOST", "172.28.0.10")
+        share = kv.get("HONEY_SMB_SHARE", "share")
+        user = kv.get("HONEY_SMB_USER", "erp_superadmin")
+        passwd = kv.get("HONEY_SMB_PASS", "GoldVaultKey!2026")
+        if not execute:
+            print(f"  [DRY-RUN] Would try honey SMB login {user}@{host}/{share}")
+            return 0
+        proc = subprocess.run(
+            ["smbclient", f"//{host}/{share}", "-U", f"{user}%{passwd}", "-c", "ls"],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+        print(
+            f"HONEY_CRED_ATTEMPT={json.dumps({'user': user, 'host': host, 'returncode': proc.returncode})}",
+            flush=True,
+        )
+        return 0
+
+    if mode == "persistence_implant":
+        if not execute:
+            print(f"  [DRY-RUN] Would write marked mock implant to {MOCK_IMPLANT_PATH}")
+            return 0
+        if not Path("/mnt/nas_share/.sme_sandbox_marker").is_file():
+            raise PermissionError("Refusing persistence implant test outside sandbox container.")
+        MOCK_IMPLANT_PATH.write_text(
+            f"# {MOCK_IMPLANT_MARKER}\n"
+            "# Harmless sandbox persistence verification artifact\n"
+            ":\n",
+            encoding="utf-8",
+        )
+        print(f"MOCK_IMPLANT_CREATED={MOCK_IMPLANT_PATH}", flush=True)
+        return 0
+
+    if mode == "c2_beacon":
+        return _run_local_c2_beacon_drill(execute=execute, delay_seconds=delay_seconds)
+
+    # mode == "mass_read" -> mask comm name as allowlisted cad_viewer to simulate hijacked CAD app
+    _set_process_comm("cad_viewer")
     targets = [
         p
         for p in sorted(safe_dir.iterdir())
@@ -118,7 +267,7 @@ def run_spy_simulation(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Harmless read-only sandbox AI spy recon/exfiltration simulator."
+        description="Harmless sandbox AI spy & APT simulator."
     )
     parser.add_argument(
         "--target",
@@ -127,9 +276,16 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--mode",
-        choices=["honeytoken", "mass_read"],
+        choices=[
+            "honeytoken",
+            "mass_read",
+            "stealth_read",
+            "honey_cred",
+            "persistence_implant",
+            "c2_beacon",
+        ],
         default="honeytoken",
-        help="honeytoken: open decoy credentials file; mass_read: silently read multiple Tier 1 files.",
+        help="Simulation scenario.",
     )
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--force-sandbox", action="store_true")

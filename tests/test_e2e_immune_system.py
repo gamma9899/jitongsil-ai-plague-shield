@@ -289,3 +289,63 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     assert rot_brief["challenge_word"] != mass_data["guardhouse_brief"]["challenge_word"]
     assert rot_brief["response_word"] != mass_data["guardhouse_brief"]["response_word"]
 
+    # 7. Counter-AI & Anti-APT Live Sandbox Suite (stealth_read, honey_cred, tarpit, persistence, egress, watermark)
+    stealth_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "stealth_read"})
+    assert stealth_res.status_code == 200
+    stealth_data = stealth_res.json()
+    assert stealth_data["stopped_mid_flight"] is True
+    assert any("tier1_script_read" in ev["signals"] for ev in stealth_data["events"])
+    assert len(stealth_data["challenges"]) >= 1
+
+    honey_cred_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "honey_cred"})
+    assert honey_cred_res.status_code == 200
+    hc_data = honey_cred_res.json()
+    assert hc_data["honey_credential_hits"] >= 1
+    assert any("honey_credential_used" in ev["signals"] for ev in hc_data["events"])
+    assert hc_data["smb_quarantine"]["executed"] is True
+    for rpt in hc_data["reports"]:
+        assert all(
+            b["action"] not in ("resume_process", "verify_challenge_and_resume")
+            for b in rpt["recommended_playbooks"]
+        )
+
+    tarpit_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "tarpit"})
+    assert tarpit_res.status_code == 200
+    tp_data = tarpit_res.json()
+    assert any("tarpit_intrusion_trapped" in ev["signals"] for ev in tp_data["events"])
+    assert tp_data["tarpit_session"]["estimated_tokens_burned"] > 0
+
+    pers_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "persistence_implant"})
+    assert pers_res.status_code == 200
+    pers_data = pers_res.json()
+    assert pers_data["persistence_report"]["clean"] is False
+    assert any("persistence_anchor_drift" in ev["signals"] for ev in pers_data["events"])
+
+    rm_res = client.post("/api/persistence/remove-implant")
+    assert rm_res.status_code == 200
+    rm_data = rm_res.json()
+    assert len(rm_data["removed"]) >= 1
+    assert rm_data["persistence_report"]["clean"] is True
+
+    c2_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "c2_beacon"})
+    assert c2_res.status_code == 200
+    c2_data = c2_res.json()
+    assert any("egress_beacon_anomaly" in ev["signals"] for ev in c2_data["events"])
+    assert c2_data["egress_observations"][0]["verdict"] == "c2_beacon_suspected"
+    assert "198.51.100.42:4444" in c2_data["egress_blocklist"]
+
+    wm_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "watermark_leak"})
+    assert wm_res.status_code == 200
+    wm_data = wm_res.json()
+    assert any("canary_watermark_opened" in ev["signals"] for ev in wm_data["events"])
+    assert wm_data["smb_quarantine"]["executed"] is True
+
+    final_status = client.get("/api/status").json()
+    assert "guardhouse_out_of_band_warning_ko" in final_status
+    assert len(final_status["tarpit_sessions"]) >= 1
+    assert len(final_status["intent_profiles"]) >= 1
+    assert final_status["persistence_report"]["clean"] is True
+    assert "198.51.100.42:4444" in final_status["egress_blocklist"]
+    assert final_status["watermark_registry_count"] >= 2
+
+

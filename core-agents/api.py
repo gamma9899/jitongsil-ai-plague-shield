@@ -7,10 +7,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +28,18 @@ from command_center import (  # noqa: E402
     infer_company_profile,
     run_adaptive_bootstrap,
 )
+from counter_ai import (  # noqa: E402
+    AITarpitMaze,
+    CanaryWatermarkRegistry,
+    IntentTrajectoryTracker,
+    PersistenceSweepManager,
+    analyze_egress_observations,
+    build_honey_credential_event,
+    check_live_nas_honey_credential_hits,
+    collect_sandbox_victim_pc_anchors,
+    inspect_sandbox_egress_posture,
+    remove_sandbox_mock_implant,
+)
 from guardhouse import GuardhouseManager  # noqa: E402
 from llm_factory import LLMFactory  # noqa: E402
 from red_blue_loop import (  # noqa: E402
@@ -42,10 +55,12 @@ from shared.schemas import (  # noqa: E402
     AnomalySignalType,
     AssetNode,
     CompanyAdaptiveProfile,
+    EgressObservation,
     FolderMetadataSummary,
     FolderTier,
     GuardhouseChallenge,
     PentestFinding,
+    PersistenceDriftReport,
     PlaybookActionType,
     TranslatedReport,
 )
@@ -104,7 +119,16 @@ class SMBQuarantineRequest(BaseModel):
 class SpySimRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["honeytoken", "mass_read"] = Field(default="honeytoken")
+    mode: Literal[
+        "honeytoken",
+        "mass_read",
+        "stealth_read",
+        "honey_cred",
+        "tarpit",
+        "persistence_implant",
+        "c2_beacon",
+        "watermark_leak",
+    ] = Field(default="honeytoken")
 
 
 class ChallengeVerifyRequest(BaseModel):
@@ -138,9 +162,83 @@ class SystemState:
         self.bootstrap_completed: bool = False
         self.bootstrap_log: List[str] = []
         self.guardhouse = GuardhouseManager()
+        self.tarpit = AITarpitMaze(stall_seconds=0.15, alert_depth_threshold=3)
+        self.watermarks = CanaryWatermarkRegistry()
+        self.intent_tracker = IntentTrajectoryTracker()
+        self.persistence_mgr = PersistenceSweepManager()
+        self.last_persistence_report: Optional[PersistenceDriftReport] = None
+        self.last_egress_observations: List[EgressObservation] = []
+        self.egress_blocklist: List[str] = []
 
 
 state = SystemState()
+
+
+def _record_event_with_intent(
+    ev: AnomalyEvent,
+    actor_key: Optional[str] = None,
+    issue_guardhouse: bool = True,
+) -> tuple[List[TranslatedReport], List[GuardhouseChallenge]]:
+    """Persist anomaly event, translate to Korean SITREP, and update intent trajectory."""
+    translated: List[TranslatedReport] = []
+    issued: List[GuardhouseChallenge] = []
+    state.anomaly_events.append(ev)
+
+    if issue_guardhouse and ev.challenge_required:
+        if AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in ev.signals:
+            reason_ko = "가짜 기밀 미끼 파일(00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt) 열람 탐지"
+        elif AnomalySignalType.TIER1_SCRIPT_READ in ev.signals:
+            reason_ko = (
+                f"핵심 폴더({ev.target_path}) 비인가 스크립트({ev.process_name}) 단건 열람 탐지"
+            )
+        elif AnomalySignalType.PERSISTENCE_ANCHOR_DRIFT in ev.signals:
+            reason_ko = f"재부팅 잠복 말뚝 변조 탐지 ({ev.target_path})"
+        elif AnomalySignalType.EGRESS_BEACON_ANOMALY in ev.signals:
+            reason_ko = f"미승인 외부 통신 경로 감지 ({ev.target_path})"
+        else:
+            reason_ko = (
+                f"단시간 핵심 자산({ev.target_path}) 대량 열람·반출 의심 탐지 "
+                f"({ev.modified_file_count}건/{ev.window_seconds:.1f}초)"
+            )
+        ch = state.guardhouse.issue_challenge(
+            event_id=ev.event_id,
+            host=ev.host,
+            target_path=ev.target_path,
+            reason_ko=reason_ko,
+            process_pid=ev.process_pid,
+        )
+        issued.append(ch)
+
+    rpt, _src = translate_anomaly_event(ev, llm_factory=state.llm_factory)
+    state.reports.append(rpt)
+    translated.append(rpt)
+
+    key = actor_key or f"{ev.host}:{ev.source_ip or ev.process_name}"
+    primary_sig = ev.signals[0]
+    _prof, extra_ev = state.intent_tracker.record_step(
+        actor_key=key,
+        host=ev.host,
+        signal=primary_sig,
+        detail=ev.target_path,
+    )
+    if extra_ev is not None:
+        state.anomaly_events.append(extra_ev)
+        if issue_guardhouse and extra_ev.challenge_required:
+            ch_extra = state.guardhouse.issue_challenge(
+                event_id=extra_ev.event_id,
+                host=extra_ev.host,
+                target_path=extra_ev.target_path,
+                reason_ko=f"저속 잠복 의도 점수 임계치 돌파 ({extra_ev.process_cmdline})",
+                process_pid=extra_ev.process_pid,
+            )
+            issued.append(ch_extra)
+        extra_rpt, _ = translate_anomaly_event(
+            extra_ev, llm_factory=state.llm_factory
+        )
+        state.reports.append(extra_rpt)
+        translated.append(extra_rpt)
+
+    return translated, issued
 
 
 @asynccontextmanager
@@ -329,9 +427,25 @@ def get_status() -> Dict[str, Any]:
         "last_remediation_notice": state.last_remediation_notice,
         "smb_quarantine_log": state.smb_quarantine_log[-5:],
         "guardhouse_brief": state.guardhouse.get_commander_brief(),
+        "guardhouse_out_of_band_warning_ko": (
+            "오늘의 암구호(답어)는 직원 PC·공유폴더에 절대 파일로 저장하지 마세요. "
+            "공장 칠판·아침 조회·지휘통제실 별도 기기로만 공유하면, PC 관리자 권한이 털려도 해커 AI는 답어를 알 수 없습니다."
+        ),
         "active_challenges": [
             c.model_dump(mode="json") for c in state.guardhouse.list_challenges()[-10:]
         ],
+        "tarpit_sessions": [s.model_dump(mode="json") for s in state.tarpit.list_sessions()],
+        "intent_profiles": [p.model_dump(mode="json") for p in state.intent_tracker.list_profiles()],
+        "persistence_report": (
+            state.last_persistence_report.model_dump(mode="json")
+            if state.last_persistence_report
+            else None
+        ),
+        "egress_observations": [
+            o.model_dump(mode="json") for o in state.last_egress_observations[-10:]
+        ],
+        "egress_blocklist": list(state.egress_blocklist),
+        "watermark_registry_count": state.watermarks.count(),
         "llm_stats": {
             "provider": state.llm_factory.config.provider,
             "mock_mode": state.llm_factory.config.mock_mode,
@@ -489,7 +603,7 @@ PYTHONPATH=/app:/app/endpoint-daemon python3 -u /app/endpoint-daemon/daemon.py \
     --policy-file /app/tier_policy.json \
     --shadow-root /var/lib/sme-daemon/cow_shadow \
     --events-log /var/lib/sme-daemon/events.jsonl \
-    --live-sandbox --duration 6 > /tmp/api_daemon.log 2>&1 &
+    --live-sandbox --no-script-read-pause --duration 6 > /tmp/api_daemon.log 2>&1 &
 DPID=$!
 sleep 1.8
 set +e
@@ -626,6 +740,38 @@ def execute_playbook(req: PlaybookExecuteRequest) -> Dict[str, Any]:
             "message_ko": "일시정지된 정상 프로세스 작업 재개(SIGCONT) 요청을 처리했습니다.",
         }
 
+    if req.action == PlaybookActionType.REMOVE_PERSISTENCE_IMPLANT:
+        res = remove_sandbox_mock_implant(dry_run=False)
+        anchors = collect_sandbox_victim_pc_anchors()
+        if state.persistence_mgr.has_baseline("victim-pc"):
+            rep, _ = state.persistence_mgr.sweep("victim-pc", anchors)
+            state.last_persistence_report = rep
+        return {
+            "status": "implant_removed",
+            "removed": res.get("removed", []),
+            "message_ko": (
+                f"잠복 말뚝 {len(res.get('removed', []))}건을 안전하게 제거하고 기준선 정상 복귀를 확인했습니다."
+            ),
+        }
+
+    if req.action == PlaybookActionType.BLOCK_EGRESS_DESTINATION:
+        added_targets: List[str] = []
+        for obs in state.last_egress_observations:
+            if not obs.allowed:
+                dest = f"{obs.remote_ip}:{obs.remote_port}"
+                if dest not in state.egress_blocklist:
+                    state.egress_blocklist.append(dest)
+                    added_targets.append(dest)
+        return {
+            "status": "egress_blocked",
+            "blocked": added_targets,
+            "egress_blocklist": list(state.egress_blocklist),
+            "message_ko": (
+                f"비인가 외부 목적지({', '.join(added_targets) or '모니터링 대상'})를 "
+                "아웃바운드 차단 목록에 등록했습니다."
+            ),
+        }
+
     return {
         "status": "acknowledged",
         "message_ko": "보안 리포트 확인을 완료했습니다.",
@@ -733,7 +879,271 @@ def verify_guardhouse_challenge(req: ChallengeVerifyRequest) -> Dict[str, Any]:
 def simulate_sandbox_ai_spy(
     req: SpySimRequest = Body(default_factory=SpySimRequest),
 ) -> Dict[str, Any]:
-    """Simulate a silent AI spy attack (honeytoken or mass_read) inside victim-pc and issue Guardhouse checkpoint."""
+    """Simulate 8 Counter-AI & Anti-APT attack drills cleanly inside the Docker sandbox."""
+    if req.mode == "honey_cred":
+        _docker_cmd(
+            [
+                "exec",
+                "-e",
+                "FORCE_RESET_NAS=true",
+                "sme-victim-nas",
+                "bash",
+                "-c",
+                "python3 /opt/nas/init_nas.py >/dev/null",
+            ],
+            timeout=15.0,
+        )
+        plant_script = (
+            "from pathlib import Path; import sys; "
+            "sys.path.insert(0, '/app/endpoint-daemon'); "
+            "from entropy import CoWShadowManager; "
+            "CoWShadowManager(Path('/mnt/nas_share'), Path('/var/lib/sme-daemon/cow_shadow'))"
+            ".build_baseline_and_plant_canaries({'/01_납품도면_최종'})"
+        )
+        _docker_cmd(["exec", "sme-victim-pc", "python3", "-c", plant_script], timeout=15.0)
+        proc = _docker_cmd(
+            [
+                "exec",
+                "sme-victim-pc",
+                "python3",
+                "-u",
+                "/app/mock_ai_spy.py",
+                "--mode",
+                "honey_cred",
+                "--target",
+                "/mnt/nas_share/01_납품도면_최종",
+                "--execute",
+                "--force-sandbox",
+            ],
+            timeout=20.0,
+        )
+        if proc.returncode != 0:
+            raise HTTPException(
+                status_code=500, detail=f"honey_cred simulation failed: {proc.stderr or proc.stdout}"
+            )
+
+        hits = check_live_nas_honey_credential_hits("sme-victim-nas", since_seconds=60)
+        if not hits:
+            time.sleep(0.5)
+            hits = check_live_nas_honey_credential_hits("sme-victim-nas", since_seconds=60)
+        if not hits:
+            raise HTTPException(
+                status_code=500,
+                detail="Samba auth_audit did not record honey-credential attempt inside sme-victim-nas.",
+            )
+
+        ev = build_honey_credential_event(hits[-1])
+        sessions_before = list_active_smb_sessions()
+        smb_res = quarantine_smb_client(share_name="share", dry_run=False)
+        entry = {
+            **smb_res,
+            "active_sessions_before": sessions_before,
+            "trigger": f"honey_credential:{ev.event_id}",
+            "message_ko": "가짜 관리자 미끼 계정(erp_superadmin) 로그인 적발 — 오탐 0% NAS SMB 즉시 절단",
+        }
+        state.smb_quarantine_log.append(entry)
+        translated, issued = _record_event_with_intent(ev, actor_key="victim-nas:honey_cred")
+        return {
+            "mode": req.mode,
+            "spy_exit_code": proc.returncode,
+            "stopped_mid_flight": True,
+            "honey_credential_hits": len(hits),
+            "smb_quarantine": entry,
+            "events": [ev.model_dump(mode="json")],
+            "challenges": [c.model_dump(mode="json") for c in issued],
+            "reports": [r.model_dump(mode="json") for r in translated],
+            "guardhouse_brief": state.guardhouse.get_commander_brief(),
+            "message_ko": entry["message_ko"],
+        }
+
+    if req.mode == "tarpit":
+        summary = None
+        emitted_ev: Optional[AnomalyEvent] = None
+        for idx, path in enumerate(
+            [
+                "vault/root",
+                "vault/root/shard_2/sub_01",
+                "vault/root/shard_2/sub_01/shard_3/sub_01",
+            ],
+            start=1,
+        ):
+            _payload, summary, maybe_ev = state.tarpit.probe(
+                client_id="172.28.0.20",
+                maze_path=path,
+                apply_stall=True,
+            )
+            if maybe_ev is not None:
+                emitted_ev = maybe_ev
+
+        all_events: List[AnomalyEvent] = []
+        all_reports: List[TranslatedReport] = []
+        all_challenges: List[GuardhouseChallenge] = []
+        if emitted_ev is not None:
+            all_events.append(emitted_ev)
+            all_reports, all_challenges = _record_event_with_intent(
+                emitted_ev, actor_key="victim-pc:tarpit"
+            )
+        return {
+            "mode": req.mode,
+            "spy_exit_code": 0,
+            "stopped_mid_flight": True,
+            "tarpit_session": summary.model_dump(mode="json") if summary else None,
+            "events": [e.model_dump(mode="json") for e in all_events],
+            "challenges": [c.model_dump(mode="json") for c in all_challenges],
+            "reports": [r.model_dump(mode="json") for r in all_reports],
+            "guardhouse_brief": state.guardhouse.get_commander_brief(),
+            "message_ko": (
+                f"침입 AI를 늪지대 미로에 가두어 {summary.requests_trapped}단계·"
+                f"약 {summary.estimated_tokens_burned} 토큰을 탕진시킨 뒤 포획했습니다."
+                if summary
+                else "AI 미로 포획 완료"
+            ),
+        }
+
+    if req.mode == "persistence_implant":
+        remove_sandbox_mock_implant(dry_run=False)
+        if not state.persistence_mgr.has_baseline("victim-pc"):
+            clean_anchors = collect_sandbox_victim_pc_anchors()
+            state.persistence_mgr.capture_baseline("victim-pc", clean_anchors)
+
+        proc = _docker_cmd(
+            [
+                "exec",
+                "sme-victim-pc",
+                "python3",
+                "-u",
+                "/app/mock_ai_spy.py",
+                "--mode",
+                "persistence_implant",
+                "--target",
+                "/mnt/nas_share/01_납품도면_최종",
+                "--execute",
+                "--force-sandbox",
+            ],
+            timeout=20.0,
+        )
+        if proc.returncode != 0:
+            raise HTTPException(
+                status_code=500, detail=f"persistence_implant failed: {proc.stderr or proc.stdout}"
+            )
+
+        current_anchors = collect_sandbox_victim_pc_anchors()
+        report, drift_ev = state.persistence_mgr.sweep("victim-pc", current_anchors)
+        state.last_persistence_report = report
+
+        all_events = []
+        all_reports = []
+        all_challenges = []
+        if drift_ev is not None:
+            all_events.append(drift_ev)
+            all_reports, all_challenges = _record_event_with_intent(
+                drift_ev, actor_key="victim-pc:persistence"
+            )
+        return {
+            "mode": req.mode,
+            "spy_exit_code": proc.returncode,
+            "stopped_mid_flight": False,
+            "persistence_report": report.model_dump(mode="json"),
+            "events": [e.model_dump(mode="json") for e in all_events],
+            "challenges": [c.model_dump(mode="json") for c in all_challenges],
+            "reports": [r.model_dump(mode="json") for r in all_reports],
+            "guardhouse_brief": state.guardhouse.get_commander_brief(),
+            "message_ko": report.summary_ko,
+        }
+
+    if req.mode == "c2_beacon":
+        proc = _docker_cmd(
+            [
+                "exec",
+                "sme-victim-pc",
+                "python3",
+                "-u",
+                "/app/mock_ai_spy.py",
+                "--mode",
+                "c2_beacon",
+                "--target",
+                "/mnt/nas_share/01_납품도면_최종",
+                "--execute",
+                "--force-sandbox",
+                "--delay",
+                "0.2",
+            ],
+            timeout=25.0,
+        )
+        if proc.returncode != 0:
+            raise HTTPException(
+                status_code=500, detail=f"c2_beacon simulation failed: {proc.stderr or proc.stdout}"
+            )
+
+        telemetry = None
+        for line in proc.stdout.splitlines():
+            if line.startswith("BEACON_TELEMETRY="):
+                telemetry = json.loads(line.split("=", 1)[1])
+                break
+        if telemetry is None:
+            raise HTTPException(status_code=500, detail="Missing BEACON_TELEMETRY output.")
+
+        obs, evs = analyze_egress_observations("victim-pc", [telemetry])
+        state.last_egress_observations = obs
+        for o in obs:
+            if not o.allowed:
+                dest = f"{o.remote_ip}:{o.remote_port}"
+                if dest not in state.egress_blocklist:
+                    state.egress_blocklist.append(dest)
+
+        all_reports = []
+        all_challenges = []
+        for ev in evs:
+            rpts, chs = _record_event_with_intent(ev, actor_key="victim-pc:egress")
+            all_reports.extend(rpts)
+            all_challenges.extend(chs)
+
+        return {
+            "mode": req.mode,
+            "spy_exit_code": proc.returncode,
+            "stopped_mid_flight": True,
+            "egress_observations": [o.model_dump(mode="json") for o in obs],
+            "egress_blocklist": list(state.egress_blocklist),
+            "events": [e.model_dump(mode="json") for e in evs],
+            "challenges": [c.model_dump(mode="json") for c in all_challenges],
+            "reports": [r.model_dump(mode="json") for r in all_reports],
+            "guardhouse_brief": state.guardhouse.get_commander_brief(),
+            "message_ko": (
+                obs[0].detail_ko if obs else "출구 세관 C2 비콘 탐지 및 차단 목록 등록 완료"
+            ),
+        }
+
+    if req.mode == "watermark_leak":
+        ev = state.watermarks.trigger_tripwire(
+            "SME-WM-TIER1-DRAWING-001",
+            external_ip="203.0.113.77",
+            user_agent="AutoExfil-Agent/2.0",
+        )
+        sessions_before = list_active_smb_sessions()
+        smb_res = quarantine_smb_client(share_name="share", dry_run=False)
+        entry = {
+            **smb_res,
+            "active_sessions_before": sessions_before,
+            "trigger": f"watermark_leak:{ev.event_id}",
+            "message_ko": "유출 추적 워터마크(SME-WM-TIER1-DRAWING-001) 사외 열람 포착 — NAS SMB 차단",
+        }
+        state.smb_quarantine_log.append(entry)
+        translated, issued = _record_event_with_intent(
+            ev, actor_key="external:203.0.113.77"
+        )
+        return {
+            "mode": req.mode,
+            "spy_exit_code": 0,
+            "stopped_mid_flight": True,
+            "smb_quarantine": entry,
+            "events": [ev.model_dump(mode="json")],
+            "challenges": [c.model_dump(mode="json") for c in issued],
+            "reports": [r.model_dump(mode="json") for r in translated],
+            "guardhouse_brief": state.guardhouse.get_commander_brief(),
+            "message_ko": entry["message_ko"],
+        }
+
+    # Live filesystem watchdog drills inside sme-victim-pc: honeytoken, mass_read, stealth_read
     if POLICY_PATH.exists():
         _docker_cmd(["cp", str(POLICY_PATH), "sme-victim-pc:/app/tier_policy.json"])
 
@@ -750,11 +1160,12 @@ def simulate_sandbox_ai_spy(
         timeout=15.0,
     )
 
-    spy_cmd = (
-        "python3 -u /app/mock_ai_spy.py --mode honeytoken --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --delay 0.25"
-        if req.mode == "honeytoken"
-        else "python3 -u /app/mock_ai_spy.py --mode mass_read --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --count 8 --delay 0.2"
-    )
+    if req.mode == "honeytoken":
+        spy_cmd = "python3 -u /app/mock_ai_spy.py --mode honeytoken --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --delay 0.25"
+    elif req.mode == "stealth_read":
+        spy_cmd = "python3 -u /app/mock_ai_spy.py --mode stealth_read --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --delay 0.25"
+    else:
+        spy_cmd = "python3 -u /app/mock_ai_spy.py --mode mass_read --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --count 8 --delay 0.2"
 
     test_script = f"""
 set -e
@@ -821,27 +1232,9 @@ fi
     issued_challenges: List[GuardhouseChallenge] = []
     translated: List[TranslatedReport] = []
     for ev in events:
-        state.anomaly_events.append(ev)
-        if ev.challenge_required:
-            reason_ko = (
-                "가짜 기밀 미끼 파일(00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt) 열람 탐지"
-                if AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in ev.signals
-                else (
-                    f"단시간 핵심 자산({ev.target_path}) 대량 열람·반출 의심 탐지 "
-                    f"({ev.modified_file_count}건/{ev.window_seconds:.1f}초)"
-                )
-            )
-            ch = state.guardhouse.issue_challenge(
-                event_id=ev.event_id,
-                host=ev.host,
-                target_path=ev.target_path,
-                reason_ko=reason_ko,
-                process_pid=ev.process_pid,
-            )
-            issued_challenges.append(ch)
-        rpt, _src = translate_anomaly_event(ev, llm_factory=state.llm_factory)
-        state.reports.append(rpt)
-        translated.append(rpt)
+        rpts, chs = _record_event_with_intent(ev, actor_key=f"victim-pc:{req.mode}")
+        translated.extend(rpts)
+        issued_challenges.extend(chs)
 
     return {
         "mode": req.mode,
@@ -851,6 +1244,120 @@ fi
         "challenges": [c.model_dump(mode="json") for c in issued_challenges],
         "reports": [r.model_dump(mode="json") for r in translated],
         "guardhouse_brief": state.guardhouse.get_commander_brief(),
+    }
+
+
+@app.get("/api/tarpit/{maze_path:path}")
+def tarpit_maze_endpoint(maze_path: str, request: Request) -> Dict[str, Any]:
+    """AI Tarpit Maze endpoint returning synthetic nested archives while tracking tokens/latency."""
+    client_id = request.client.host if request.client else "sandbox-client"
+    payload, summary, maybe_ev = state.tarpit.probe(
+        client_id=client_id,
+        maze_path=maze_path or "vault/root",
+        apply_stall=False,
+    )
+    if maybe_ev is not None:
+        _record_event_with_intent(maybe_ev, actor_key=f"tarpit:{client_id}")
+    return {
+        **payload,
+        "tarpit_session": summary.model_dump(mode="json"),
+    }
+
+
+@app.api_route("/api/canary/tripwire/{watermark_id}", methods=["GET", "POST"])
+def canary_watermark_tripwire(
+    watermark_id: str,
+    request: Request,
+    external_ip: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Canary watermark tripwire fired when an exfiltrated document phones home externally."""
+    ip = external_ip or (request.client.host if request.client else "203.0.113.77")
+    ua = request.headers.get("user-agent", "external-viewer")
+    ev = state.watermarks.trigger_tripwire(
+        watermark_id=watermark_id,
+        external_ip=ip,
+        user_agent=ua,
+    )
+    sessions_before = list_active_smb_sessions()
+    smb_res = quarantine_smb_client(share_name="share", dry_run=False)
+    entry = {
+        **smb_res,
+        "active_sessions_before": sessions_before,
+        "trigger": f"watermark_tripwire:{watermark_id}",
+        "message_ko": f"추적 워터마크({watermark_id}) 외부 열람 포착 — NAS SMB 차단",
+    }
+    state.smb_quarantine_log.append(entry)
+    translated, issued = _record_event_with_intent(ev, actor_key=f"external:{ip}")
+    return {
+        "watermark_id": watermark_id,
+        "external_ip": ip,
+        "event": ev.model_dump(mode="json"),
+        "smb_quarantine": entry,
+        "challenges": [c.model_dump(mode="json") for c in issued],
+        "reports": [r.model_dump(mode="json") for r in translated],
+    }
+
+
+@app.post("/api/persistence/sweep")
+def run_persistence_sweep() -> Dict[str, Any]:
+    """Scan sme-victim-pc autostart/account persistence anchors and diff against baseline."""
+    anchors = collect_sandbox_victim_pc_anchors()
+    report, drift_ev = state.persistence_mgr.sweep("victim-pc", anchors)
+    state.last_persistence_report = report
+    translated: List[TranslatedReport] = []
+    issued: List[GuardhouseChallenge] = []
+    if drift_ev is not None:
+        translated, issued = _record_event_with_intent(
+            drift_ev, actor_key="victim-pc:persistence"
+        )
+    return {
+        "persistence_report": report.model_dump(mode="json"),
+        "event": drift_ev.model_dump(mode="json") if drift_ev else None,
+        "challenges": [c.model_dump(mode="json") for c in issued],
+        "reports": [r.model_dump(mode="json") for r in translated],
+        "message_ko": report.summary_ko,
+    }
+
+
+@app.post("/api/persistence/remove-implant")
+def remove_persistence_mock_implant() -> Dict[str, Any]:
+    """Remove only sandbox-marked mock persistence implants and re-verify clean baseline."""
+    res = remove_sandbox_mock_implant(dry_run=False)
+    anchors = collect_sandbox_victim_pc_anchors()
+    report, _ = state.persistence_mgr.sweep("victim-pc", anchors)
+    state.last_persistence_report = report
+    return {
+        "removed": res.get("removed", []),
+        "skipped": res.get("skipped", []),
+        "persistence_report": report.model_dump(mode="json"),
+        "message_ko": (
+            f"모의 잠복 말뚝 {len(res.get('removed', []))}건을 제거하고 기준선 복귀를 확인했습니다."
+        ),
+    }
+
+
+@app.post("/api/egress/inspect")
+def inspect_egress() -> Dict[str, Any]:
+    """Inspect live outbound sockets on victim-pc and backup-vault inbound DROP firewall."""
+    posture = inspect_sandbox_egress_posture("sme-victim-pc")
+    obs = posture["observations"]
+    evs = posture["events"]
+    state.last_egress_observations = obs
+    translated: List[TranslatedReport] = []
+    for ev in evs:
+        rpts, _ = _record_event_with_intent(ev, actor_key="victim-pc:egress")
+        translated.extend(rpts)
+    return {
+        "vault_inbound_drop": posture["vault_inbound_drop"],
+        "egress_observations": [o.model_dump(mode="json") for o in obs],
+        "egress_blocklist": list(state.egress_blocklist),
+        "events": [e.model_dump(mode="json") for e in evs],
+        "reports": [r.model_dump(mode="json") for r in translated],
+        "message_ko": (
+            "출구 세관 점검 완료: 허용 외 아웃바운드 없음 · 백업 벙커 인바운드 100% 차단 유지"
+            if not evs
+            else f"출구 세관 점검 결과 비인가 아웃바운드 {len(evs)}건 탐지"
+        ),
     }
 
 
