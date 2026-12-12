@@ -85,6 +85,17 @@ class GuardhouseManager:
         self._date_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         return self.get_commander_brief()
 
+    def ensure_daily_rotation(
+        self, today_key: Optional[str] = None
+    ) -> Tuple[bool, Dict[str, str]]:
+        """Auto-rotate the daily challenge-response pair when the UTC date changes."""
+        today = today_key or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if today != self._date_key:
+            self.rotate_challenge()
+            self._date_key = today
+            return True, self.get_commander_brief()
+        return False, self.get_commander_brief()
+
     def issue_challenge(
         self,
         *,

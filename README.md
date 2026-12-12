@@ -20,9 +20,9 @@
 | **가짜 보물지도 미끼 계정 (오탐 0% 덫)** | [`core-agents/counter_ai/traps.py`](core-agents/counter_ai/traps.py) | 미끼 파일에 심은 가짜 계정(`erp_superadmin`)으로 NAS 로그인 시도 시 오탐 0% 확정 즉시 격멸 |
 | **늪지대 미로 (AI Tarpit)** | [`core-agents/counter_ai/tarpit.py`](core-agents/counter_ai/tarpit.py) | 수상한 탐색 AI에게 끝없는 가짜 기밀 폴더를 천천히 내려주어 시간·토큰을 탕진시킨 뒤 포획 |
 | **도구 궁합 감시 + 저속 의도 궤적** | [`endpoint-daemon/daemon.py`](endpoint-daemon/daemon.py), [`intent_tracker.py`](core-agents/counter_ai/intent_tracker.py) | 비인가 스크립트(`python3`/`curl`)의 Tier 1 단건 열람 즉시 포착 + 24시간 누적 의도 점수로 저속 스파이 색출 |
-| **야간 잠복 말뚝 수색 (Persistence Sweep)** | [`core-agents/counter_ai/persistence_sweep.py`](core-agents/counter_ai/persistence_sweep.py) | 기준선 해시 비교로 어제까지 없던 자동실행(`cron`, `profile.d`, SSH 키, 관리자 계정) 생성 적발 및 1클릭 제거 |
-| **출구 세관 · C2 비콘 + 추적 워터마크** | [`egress_monitor.py`](core-agents/counter_ai/egress_monitor.py), [`traps.py`](core-agents/counter_ai/traps.py) | 비인가 외부 IP·주기적 비콘(CV) 차단 + 사외 유출 문서가 열리는 순간 외부 IP 역추적 경보 |
-| **지하 불변 벙커 + 3줄 상황 보고** | [`backup-vault/`](backup-vault/), [`translator/`](core-agents/translator/) | 인바운드 차단(`INPUT=DROP`) Pull Restic 벙커 + 비전문가용 3줄 한국어 요약·원클릭 복구 |
+| **야간 잠복 말뚝 수색 (Persistence Sweep)** | [`persistence_sweep.py`](core-agents/counter_ai/persistence_sweep.py), [`patrol_scheduler.py`](core-agents/counter_ai/patrol_scheduler.py) | 백그라운드 스케줄러가 24시간마다 자동 실행되어 어제까지 없던 자동실행(`cron`, `profile.d`, SSH 키, 관리자 계정) 적발 및 1클릭 제거 |
+| **출구 세관 · C2 비콘 + 추적 워터마크** | [`egress_monitor.py`](core-agents/counter_ai/egress_monitor.py), [`traps.py`](core-agents/counter_ai/traps.py) | 5분 주기 백그라운드 순찰로 비인가 외부 IP·주기적 비콘(CV) 포착 + 사외 유출 문서가 열리는 순간 외부 IP 역추적 경보 |
+| **지하 불변 벙커 + 자정 암구호 교체 + 3줄 보고** | [`backup-vault/`](backup-vault/), [`patrol_scheduler.py`](core-agents/counter_ai/patrol_scheduler.py) | 인바운드 차단(`INPUT=DROP`) Pull Restic 벙커 + 매일 자정 일일 암구호 자동 교체 + 비전문가용 3줄 한국어 요약 |
 
 ---
 

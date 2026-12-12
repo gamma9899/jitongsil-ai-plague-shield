@@ -30,6 +30,7 @@ from command_center import (  # noqa: E402
 )
 from counter_ai import (  # noqa: E402
     AITarpitMaze,
+    AutonomousPatrolScheduler,
     CanaryWatermarkRegistry,
     IntentTrajectoryTracker,
     PersistenceSweepManager,
@@ -169,6 +170,19 @@ class SystemState:
         self.last_persistence_report: Optional[PersistenceDriftReport] = None
         self.last_egress_observations: List[EgressObservation] = []
         self.egress_blocklist: List[str] = []
+        self.patrol_scheduler = AutonomousPatrolScheduler(
+            persistence_fn=lambda: _patrol_persistence_job(),
+            egress_fn=lambda: _patrol_egress_job(),
+            guardhouse_rollover_fn=lambda day: self.guardhouse.ensure_daily_rotation(day),
+            persistence_interval_seconds=int(
+                os.environ.get("PATROL_PERSISTENCE_INTERVAL_SECONDS", "86400")
+            ),
+            egress_interval_seconds=int(
+                os.environ.get("PATROL_EGRESS_INTERVAL_SECONDS", "300")
+            ),
+            tick_seconds=float(os.environ.get("PATROL_TICK_SECONDS", "30")),
+            enabled=os.environ.get("PATROL_ENABLED", "true").lower() == "true",
+        )
 
 
 state = SystemState()
@@ -241,15 +255,58 @@ def _record_event_with_intent(
     return translated, issued
 
 
+def _patrol_persistence_job() -> Dict[str, Any]:
+    """Scheduled background sweep of host persistence anchors against clean baseline."""
+    anchors = collect_sandbox_victim_pc_anchors()
+    report, drift_ev = state.persistence_mgr.sweep("victim-pc", anchors)
+    state.last_persistence_report = report
+    if drift_ev is not None:
+        _record_event_with_intent(drift_ev, actor_key="victim-pc:persistence")
+    return {"clean": report.clean, "summary_ko": report.summary_ko}
+
+
+def _patrol_egress_job() -> Dict[str, Any]:
+    """Scheduled background inspection of victim-pc outbound sockets & vault DROP posture."""
+    posture = inspect_sandbox_egress_posture("sme-victim-pc")
+    obs = posture["observations"]
+    evs = posture["events"]
+    state.last_egress_observations = obs
+    for o in obs:
+        if not o.allowed:
+            dest = f"{o.remote_ip}:{o.remote_port}"
+            if dest not in state.egress_blocklist:
+                state.egress_blocklist.append(dest)
+    for ev in evs:
+        _record_event_with_intent(ev, actor_key="victim-pc:egress")
+    msg = (
+        "허용 외 아웃바운드 없음 · 금고 인바운드 차단 유지"
+        if not evs
+        else f"비인가 아웃바운드 {len(evs)}건 포착"
+    )
+    return {
+        "vault_inbound_drop": posture["vault_inbound_drop"],
+        "events_count": len(evs),
+        "message_ko": msg,
+    }
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Run zero-click adaptive Command Center profiling on API startup if enabled."""
+    """Run zero-click adaptive Command Center profiling and 24/7 background patrol."""
     if os.environ.get("AUTO_BOOTSTRAP_ON_START", "true").lower() == "true":
         try:
             _execute_command_center_bootstrap()
         except Exception as exc:  # pragma: no cover - safe startup fallback
             state.bootstrap_log = [f"Startup auto-bootstrap deferred: {exc}"]
-    yield
+    if state.patrol_scheduler.enabled:
+        try:
+            await state.patrol_scheduler.start()
+        except Exception as exc:  # pragma: no cover - safe startup fallback
+            state.bootstrap_log.append(f"Startup patrol deferred: {exc}")
+    try:
+        yield
+    finally:
+        await state.patrol_scheduler.stop()
 
 
 app = FastAPI(
@@ -446,6 +503,7 @@ def get_status() -> Dict[str, Any]:
         ],
         "egress_blocklist": list(state.egress_blocklist),
         "watermark_registry_count": state.watermarks.count(),
+        "patrol_scheduler": state.patrol_scheduler.get_status(),
         "llm_stats": {
             "provider": state.llm_factory.config.provider,
             "mock_mode": state.llm_factory.config.mock_mode,
@@ -1358,6 +1416,17 @@ def inspect_egress() -> Dict[str, Any]:
             if not evs
             else f"출구 세관 점검 결과 비인가 아웃바운드 {len(evs)}건 탐지"
         ),
+    }
+
+
+@app.post("/api/patrol/run-now")
+def trigger_autonomous_patrol_now() -> Dict[str, Any]:
+    """Run all 24/7 patrol checks immediately (persistence sweep, egress patrol, daily rotation check)."""
+    result = state.patrol_scheduler.run_due_patrols(force=True)
+    return {
+        **result,
+        "patrol_scheduler": result["status"],
+        "message_ko": "24시간 자율 순찰(잠복 말뚝·출구 세관·일일 암구호 점검) 1회 즉시 완료",
     }
 
 

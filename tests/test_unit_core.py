@@ -727,3 +727,65 @@ def test_egress_allowlist_and_periodic_c2_beacon_detection() -> None:
     assert evs[0].stage == ResponseStage.STAGE_2_KILL
 
 
+def test_autonomous_patrol_scheduler_nightly_egress_and_midnight_rotation() -> None:
+    """Verify scheduler runs persistence (24h), egress (5m), and midnight Guardhouse rollover."""
+    from datetime import datetime, timedelta
+    from counter_ai import AutonomousPatrolScheduler
+
+    gh = GuardhouseManager(initial_index=0)
+    d0 = gh.get_commander_brief()["date_key"]
+    d1 = (datetime.strptime(d0, "%Y-%m-%d").date() + timedelta(days=1)).strftime("%Y-%m-%d")
+
+    pers_calls = 0
+    egress_calls = 0
+
+    def _mock_pers() -> dict:
+        nonlocal pers_calls
+        pers_calls += 1
+        return {"clean": True, "summary_ko": "기준선 정상"}
+
+    def _mock_egress() -> dict:
+        nonlocal egress_calls
+        egress_calls += 1
+        return {"events_count": 0, "message_ko": "정상"}
+
+    sched = AutonomousPatrolScheduler(
+        persistence_fn=_mock_pers,
+        egress_fn=_mock_egress,
+        guardhouse_rollover_fn=gh.ensure_daily_rotation,
+        persistence_interval_seconds=86400,
+        egress_interval_seconds=300,
+        tick_seconds=30.0,
+    )
+
+    t0 = 1700000000.0
+    r0 = sched.run_due_patrols(now_ts=t0, today_key=d0)
+    assert r0["executed_persistence"] is True
+    assert r0["executed_egress"] is True
+    assert r0["rotated_guardhouse"] is False
+    assert pers_calls == 1 and egress_calls == 1
+
+    # +60s: neither interval elapsed, same date
+    r1 = sched.run_due_patrols(now_ts=t0 + 60, today_key=d0)
+    assert r1["executed_persistence"] is False
+    assert r1["executed_egress"] is False
+    assert r1["rotated_guardhouse"] is False
+
+    # +305s: egress interval (300s) elapsed, persistence (86400s) not yet elapsed
+    r2 = sched.run_due_patrols(now_ts=t0 + 305, today_key=d0)
+    assert r2["executed_persistence"] is False
+    assert r2["executed_egress"] is True
+    assert r2["rotated_guardhouse"] is False
+    assert egress_calls == 2 and pers_calls == 1
+
+    # +86405s and next date: persistence, egress, AND daily Guardhouse rotation fire cleanly
+    r3 = sched.run_due_patrols(now_ts=t0 + 86405, today_key=d1)
+    assert r3["executed_persistence"] is True
+    assert r3["executed_egress"] is True
+    assert r3["rotated_guardhouse"] is True
+    assert pers_calls == 2 and egress_calls == 3
+    assert gh.get_commander_brief()["challenge_word"] == "충무"
+    assert sched.get_status()["guardhouse_auto_rotations"] == 1
+
+
+

@@ -7,6 +7,7 @@ from counter_ai.egress_monitor import (
     inspect_sandbox_egress_posture,
 )
 from counter_ai.intent_tracker import SIGNAL_INTENT_WEIGHTS, IntentTrajectoryTracker
+from counter_ai.patrol_scheduler import AutonomousPatrolScheduler
 from counter_ai.persistence_sweep import (
     MOCK_IMPLANT_MARKER,
     PersistenceSweepManager,
@@ -28,6 +29,7 @@ from counter_ai.traps import (
 
 __all__ = [
     "AITarpitMaze",
+    "AutonomousPatrolScheduler",
     "AUXILIARY_COUNTER_PROMPT_NOTICE",
     "CanaryWatermarkRegistry",
     "DEFAULT_ALLOWED_DESTINATIONS",

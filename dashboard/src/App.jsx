@@ -824,6 +824,56 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {/* 24/7 Autonomous Background Patrol Strip */}
+          <div className="mt-4 flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    status?.patrol_scheduler?.running
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  {status?.patrol_scheduler?.running
+                    ? "24시간 자율 순찰 가동 중"
+                    : "자율 순찰 대기"}
+                </span>
+                <span className="text-xs font-bold text-slate-800">
+                  잠복 수색{" "}
+                  {Math.round((status?.patrol_scheduler?.persistence_interval_seconds ?? 86400) / 3600)}
+                  h · 출구 세관{" "}
+                  {Math.round((status?.patrol_scheduler?.egress_interval_seconds ?? 300) / 60)}
+                  m · 자정 암구호 자동 교체
+                </span>
+              </div>
+              <div className="font-mono text-[11px] text-slate-600">
+                실행 누적: 잠복 수색 {status?.patrol_scheduler?.persistence_runs ?? 0}회 · 출구 순찰{" "}
+                {status?.patrol_scheduler?.egress_runs ?? 0}회 · 암구호 자동 교체{" "}
+                {status?.patrol_scheduler?.guardhouse_auto_rotations ?? 0}회
+                {status?.patrol_scheduler?.recent_log?.length > 0 && (
+                  <span>
+                    {" "}
+                    | 최근:{" "}
+                    {
+                      status.patrol_scheduler.recent_log[
+                        status.patrol_scheduler.recent_log.length - 1
+                      ]
+                    }
+                  </span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => runAction("24시간 자율 순찰 즉시 실행", "/api/patrol/run-now")}
+              disabled={Boolean(busyAction)}
+              className="shrink-0 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+            >
+              지금 즉시 순찰 실행
+            </button>
+          </div>
         </section>
 
         {/* One-Click Vaccine Control Bar */}

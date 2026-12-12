@@ -348,4 +348,25 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     assert "198.51.100.42:4444" in final_status["egress_blocklist"]
     assert final_status["watermark_registry_count"] >= 2
 
+    # 8. 24/7 Autonomous Background Patrol Scheduler (FastAPI lifespan start + run-now + clean stop)
+    with TestClient(app) as live_client:
+        live_status = live_client.get("/api/status").json()
+        assert "patrol_scheduler" in live_status
+        assert live_status["patrol_scheduler"]["enabled"] is True
+        assert live_status["patrol_scheduler"]["running"] is True
+        assert live_status["patrol_scheduler"]["persistence_runs"] >= 1
+        assert live_status["patrol_scheduler"]["egress_runs"] >= 1
+
+        patrol_now = live_client.post("/api/patrol/run-now")
+        assert patrol_now.status_code == 200
+        patrol_data = patrol_now.json()
+        assert patrol_data["executed_persistence"] is True
+        assert patrol_data["executed_egress"] is True
+        assert patrol_data["patrol_scheduler"]["total_cycles"] >= 2
+
+    stopped_status = client.get("/api/status").json()
+    assert stopped_status["patrol_scheduler"]["running"] is False
+
+
+
 
