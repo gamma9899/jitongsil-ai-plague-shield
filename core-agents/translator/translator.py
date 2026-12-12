@@ -30,6 +30,12 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
     tier_label = "회사 생존 필수(Tier 1)" if is_tier1 else f"업무용(Tier {event.folder_tier.value})"
 
     reasons = []
+    if AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in event.signals:
+        reasons.append("수정 없이 가짜 기밀 함정(Read-Honeytoken)을 몰래 열어봄 (AI 스파이 정찰 의심)")
+    if AnomalySignalType.MASS_READ_EXFILTRATION in event.signals:
+        reasons.append(
+            f"파일 수정 없이 짧은 시간에 핵심 파일 {event.modified_file_count}개 대량 읽기·반출 시도"
+        )
     if AnomalySignalType.COLD_FILE_TAMPER in event.signals:
         age = event.cold_file_age_days or 180
         reasons.append(f"{age}일 이상 수정되지 않던 확정 보관 파일 변조")
@@ -37,16 +43,27 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
         ent = f"{event.shannon_entropy:.2f}" if event.shannon_entropy is not None else "7.9+"
         reasons.append(f"암호화 수준(엔트로피 {ent}) 고속 덮어쓰기")
     if AnomalySignalType.PROCESS_FOLDER_MISMATCH in event.signals:
-        reasons.append(f"평소 이 폴더를 쓰지 않는 프로그램({event.process_name})의 쓰기 시도")
+        reasons.append(f"평소 이 폴더를 쓰지 않는 프로그램({event.process_name})의 접근 시도")
     if AnomalySignalType.UNKNOWN_SMB_OR_CANARY in event.signals:
         reasons.append("숨김 미끼 파일(Canary) 건드림")
 
-    reason_text = ", ".join(reasons) if reasons else "비정상 파일 대량 변조"
+    is_silent_exfil = (
+        event.challenge_required
+        or AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in event.signals
+        or AnomalySignalType.MASS_READ_EXFILTRATION in event.signals
+    )
+
+    reason_text = ", ".join(reasons) if reasons else "비정상 파일 접근/변조"
     what_happened = (
         f"{tier_label} 폴더({event.target_path})에서 '{reason_text}' 행위가 감지되었습니다."
     )
 
-    if is_tier1:
+    if is_silent_exfil:
+        business_impact = (
+            "파일을 망가뜨리지 않고 핵심 도면·계정 정보를 통째로 복사해 외부로 빼돌릴 위험이 있습니다. "
+            "(최근 AI 에이전트를 이용한 협력사·클라우드 기밀 유출과 동일한 수법입니다.)"
+        )
+    elif is_tier1:
         business_impact = (
             "방치할 경우 납품 도면·회계 장부 등 회사 핵심 자산이 잠겨 생산·출고 중단 및 "
             "막대한 복구 비용이 발생할 수 있는 심각한 위험입니다."
@@ -89,6 +106,27 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
                 requires_confirmation=True,
             ),
         ]
+    elif is_silent_exfil:
+        current_status = (
+            f"위병소가 의심 작업(PID {event.process_pid})을 즉시 정지(동결)시켰습니다. "
+            "내부 직원의 정상 업무라면 오늘의 암구호(답어)를 입력해 3초 만에 재개할 수 있으며, "
+            "외부 침입자는 통과할 수 없습니다."
+        )
+        severity = SeverityLevel.HIGH
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.VERIFY_CHALLENGE_AND_RESUME,
+                label_ko="암구호 확인 후 작업 재개",
+                description_ko="오늘의 일일 암구호(답어)로 내부 인원 여부를 확인한 뒤 작업을 재개합니다.",
+                requires_confirmation=False,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.TERMINATE_AND_RECOVER,
+                label_ko="즉시 격멸 및 NAS 차단",
+                description_ko="외부 AI 스파이 침입이 확실하다면 즉시 NAS 공유 연결을 끊고 격리합니다.",
+                requires_confirmation=True,
+            ),
+        ]
     else:
         current_status = (
             f"이미 의심 프로그램(PID {event.process_pid})을 삭제하지 않고 안전하게 일시정지(동결)해 두었습니다."
@@ -109,11 +147,12 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
             ),
         ]
 
-    headline = (
-        f"[{tier_label}] 랜섬웨어 의심 활동 자동 차단 완료"
-        if event.stage != ResponseStage.STAGE_1_PAUSE
-        else f"[{tier_label}] 의심 프로그램 즉시 일시정지 완료"
-    )
+    if is_silent_exfil:
+        headline = "[위병소 수하 발동] 조용한 기밀 정찰·유출 의심 행위 일시정지 완료"
+    elif event.stage != ResponseStage.STAGE_1_PAUSE:
+        headline = f"[{tier_label}] 랜섬웨어 의심 활동 자동 차단 완료"
+    else:
+        headline = f"[{tier_label}] 의심 프로그램 즉시 일시정지 완료"
 
     return TranslatedReport(
         source_type="anomaly_event",

@@ -18,6 +18,9 @@ import {
   HelpCircle,
   SlidersHorizontal,
   Crosshair,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 const TIER_BADGES = {
@@ -47,7 +50,10 @@ export default function App() {
   const [coreAssets, setCoreAssets] = useState("");
   const [maxDiskMb, setMaxDiskMb] = useState(20);
   const [overrideOpen, setOverrideOpen] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [challengeAnswers, setChallengeAnswers] = useState({});
   const didAutoBootstrapRef = useRef(false);
+  const guardhouseSectionRef = useRef(null);
 
   async function postJson(url, body = null) {
     const res = await fetch(url, {
@@ -134,6 +140,8 @@ export default function App() {
   const profile = status?.adaptive_profile;
   const notice = status?.last_remediation_notice;
   const lastSmbLog = status?.smb_quarantine_log?.[status.smb_quarantine_log.length - 1];
+  const guardhouseBrief = status?.guardhouse_brief;
+  const activeChallenges = status?.active_challenges || [];
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
@@ -156,16 +164,16 @@ export default function App() {
                 )}
               </div>
               <div>
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/80">
-                  <span>SME Immune System</span>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/80">
+                  <span>SME Immune System · 지휘통제실 (Command &amp; Control)</span>
                   <span>•</span>
-                  <span>무클릭 자율 프로파일링 · 무료 백신 옆에 두는 회사 전용 금고·경비원</span>
+                  <span>AI 에이전트 역병에 맞서는 군대식 기지 방어 체계</span>
                 </div>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight md:text-3xl">
                   {status?.shield_headline_ko || "지휘통제실이 사내망을 자동 파악하는 중입니다..."}
                 </h1>
                 <p className="mt-1.5 text-sm text-white/85">
-                  실시간 차단 100% 초경량 룰 처리 · 파일 본문 AI 전송 0바이트 · 공장 설비(OT) 보호 가드레일 활성
+                  위병소 수하·일일 암구호 · 가짜 기밀 지뢰밭 · 실시간 차단 100% 초경량 룰 · 파일 본문 AI 전송 0바이트
                 </p>
               </div>
             </div>
@@ -435,13 +443,147 @@ export default function App() {
           </section>
         )}
 
+        {/* Military-Doctrine Guardhouse Challenge-Response (위병소 수하 & 오늘의 암구호) */}
+        <section
+          ref={guardhouseSectionRef}
+          className="rounded-2xl border-2 border-indigo-200 bg-white p-5 shadow-xs"
+        >
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-0.5 text-xs font-bold text-indigo-800">
+                <KeyRound className="h-3.5 w-3.5" />
+                위병소 수하 &amp; 일일 암구호 (문어/답어 · Prompt-Injection 원천 면역)
+              </div>
+              <h2 className="mt-1.5 text-base font-bold text-slate-900">
+                가짜 기밀 미끼(Read-Honeytoken) · 대량 열람 검문소
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                내부 직원은 오늘의 암구호(답어)를 3초 만에 입력해 작업을 정상 재개하고, 비인가 AI 에이전트는 3회 오답 시 즉시 NAS 연결이 절단됩니다.
+              </p>
+            </div>
+            {guardhouseBrief && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3.5 py-2.5 text-xs">
+                <span className="font-semibold text-indigo-900">
+                  [{guardhouseBrief.date_key}] 문어:{" "}
+                  <code className="rounded bg-white px-2 py-0.5 font-mono font-bold text-indigo-700 ring-1 ring-indigo-200">
+                    {guardhouseBrief.challenge_word}
+                  </code>
+                </span>
+                <span className="font-semibold text-indigo-900">
+                  답어:{" "}
+                  <code className="rounded bg-white px-2 py-0.5 font-mono font-bold text-emerald-700 ring-1 ring-indigo-200">
+                    {showAnswer ? guardhouseBrief.response_word : "••••••"}
+                  </code>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAnswer((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 font-semibold text-indigo-800 hover:bg-indigo-100"
+                >
+                  {showAnswer ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  {showAnswer ? "숨기기" : "사장님 답어 보기"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runAction("일일 암구호 교체", "/api/guardhouse/rotate", {})}
+                  disabled={Boolean(busyAction)}
+                  className="rounded-lg bg-indigo-700 px-2.5 py-1 font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+                >
+                  오늘의 암구호 교체
+                </button>
+              </div>
+            )}
+          </div>
+
+          {activeChallenges.length > 0 ? (
+            <div className="mt-4 space-y-3">
+              {[...activeChallenges].reverse().map((ch) => {
+                const statusBadge =
+                  ch.status === "passed"
+                    ? { label: "신원 확인 · 작업 정상 재개됨", cls: "bg-emerald-100 text-emerald-800" }
+                    : ch.status === "locked_out"
+                      ? { label: "3회 오답 · AI 스파이 격멸 & NAS 차단", cls: "bg-rose-100 text-rose-800" }
+                      : {
+                          label: `수하 대기중 (${ch.attempts}/${ch.max_attempts})`,
+                          cls: "bg-amber-100 text-amber-900",
+                        };
+                return (
+                  <div
+                    key={ch.challenge_id}
+                    className={`rounded-xl border p-4 ${
+                      ch.status === "locked_out"
+                        ? "border-rose-300 bg-rose-50/70"
+                        : ch.status === "passed"
+                          ? "border-emerald-200 bg-emerald-50/50"
+                          : "border-amber-300 bg-amber-50/60"
+                    }`}
+                  >
+                    <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${statusBadge.cls}`}>
+                            {statusBadge.label}
+                          </span>
+                          <span className="font-mono text-xs text-slate-600">{ch.target_path}</span>
+                        </div>
+                        <p className="mt-1 text-sm font-semibold text-slate-900">{ch.reason_ko}</p>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          위병소 수하 — 문어:{" "}
+                          <strong className="font-mono text-indigo-800">"{ch.challenge_word}"</strong>{" "}
+                          → 답어를 입력해 신원을 증명하세요.
+                        </p>
+                      </div>
+
+                      {ch.status === "pending" && (
+                        <div className="flex shrink-0 items-center gap-2">
+                          <input
+                            type="text"
+                            value={challengeAnswers[ch.challenge_id] ?? ""}
+                            onChange={(e) =>
+                              setChallengeAnswers((prev) => ({
+                                ...prev,
+                                [ch.challenge_id]: e.target.value,
+                              }))
+                            }
+                            placeholder="오늘의 답어 입력"
+                            className="w-40 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction("위병소 암구호 검증", "/api/guardhouse/verify", {
+                                challenge_id: ch.challenge_id,
+                                answer: challengeAnswers[ch.challenge_id] ?? "",
+                              })
+                            }
+                            disabled={Boolean(busyAction)}
+                            className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            답어 제출 (수하 응답)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-3 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/30 px-4 py-3 text-xs text-slate-600">
+              평소에는 직원의 업무를 전혀 방해하지 않습니다. 아래{" "}
+              <strong>5. AI 스파이 함정(Read-Honeytoken)</strong> 또는{" "}
+              <strong>5-2. AI 스파이 대량유출 훈련</strong>을 누르면 즉각 위병소 수하가 발동합니다.
+            </div>
+          )}
+        </section>
+
         {/* One-Click Vaccine Control Bar */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-bold text-slate-900">원클릭 면역 제어판 (샌드박스 실전 연동)</h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                모든 스캔·모의공격·SIGKILL 차단은 격리망(sme-sandbox-net) 내부에서만 안전하게 실행됩니다.
+                모든 스캔·모의공격·SIGSTOP/Kill 차단은 격리망(sme-sandbox-net) 내부에서만 안전하게 실행됩니다.
               </p>
             </div>
             <span
@@ -453,7 +595,7 @@ export default function App() {
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <button
               onClick={() =>
                 runAction("핵심 폴더 가치 분류", "/api/triage/run", {
@@ -496,6 +638,30 @@ export default function App() {
             >
               <Zap className="h-4 w-4" />
               4. 랜섬웨어 차단 훈련
+            </button>
+            <button
+              onClick={() =>
+                runAction("AI 스파이 함정 훈련", "/api/sandbox/simulate-ai-spy", {
+                  mode: "honeytoken",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
+            >
+              <KeyRound className="h-4 w-4" />
+              5. AI 스파이 함정(Read-Honeytoken) 훈련
+            </button>
+            <button
+              onClick={() =>
+                runAction("AI 스파이 대량유출 훈련", "/api/sandbox/simulate-ai-spy", {
+                  mode: "mass_read",
+                })
+              }
+              disabled={Boolean(busyAction)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-purple-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-purple-800 disabled:opacity-50"
+            >
+              <ShieldAlert className="h-4 w-4" />
+              5-2. AI 스파이 대량유출 훈련
             </button>
           </div>
 
@@ -592,21 +758,28 @@ export default function App() {
                     {rpt.recommended_playbooks.map((btn, idx) => (
                       <button
                         key={`${rpt.report_id}-${idx}`}
-                        onClick={() =>
+                        onClick={() => {
+                          if (btn.action === "verify_challenge_and_resume") {
+                            guardhouseSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+                            setToast("상단 '위병소 수하 & 일일 암구호' 카드에서 오늘의 답어를 입력해 주세요.");
+                            return;
+                          }
                           runAction(btn.label_ko, "/api/playbooks/execute", {
                             action: btn.action,
                             report_id: rpt.report_id,
-                          })
-                        }
+                          });
+                        }}
                         disabled={Boolean(busyAction)}
                         title={btn.description_ko}
                         className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                           btn.action === "auto_remediate_hole" ||
                           btn.action === "terminate_and_recover"
                             ? "bg-slate-900 text-white hover:bg-slate-800"
-                            : btn.action === "rollback_remediation"
-                              ? "bg-rose-50 text-rose-700 ring-1 ring-rose-300 hover:bg-rose-100"
-                              : "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
+                            : btn.action === "verify_challenge_and_resume"
+                              ? "bg-indigo-600 text-white hover:bg-indigo-700"
+                              : btn.action === "rollback_remediation"
+                                ? "bg-rose-50 text-rose-700 ring-1 ring-rose-300 hover:bg-rose-100"
+                                : "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
                         }`}
                       >
                         <Wrench className="h-3.5 w-3.5" />

@@ -80,7 +80,9 @@ def iter_target_files(target_dir: Path, max_files: int) -> Iterable[Path]:
     candidates = [
         p
         for p in sorted(target_dir.iterdir())
-        if p.is_file() and not p.name.startswith(".")
+        if p.is_file()
+        and not p.name.startswith(".")
+        and p.name != "00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt"
     ]
     return candidates[:max_files] if max_files > 0 else candidates
 

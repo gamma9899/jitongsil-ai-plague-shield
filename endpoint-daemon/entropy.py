@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Tuple
 SECONDS_PER_DAY = 86400
 CANARY_FILENAME = ".sme_immune_canary_trap.sme_decoy"
 LEGACY_CANARY_FILENAME = ".sme_canary_00_do_not_touch.dwg"
+READ_HONEYTOKEN_FILENAME = "00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt"
 ENTROPY_SAMPLE_BYTES = 65536
 
 
@@ -56,7 +57,7 @@ def file_entropy_and_hash(path: Path) -> Tuple[float, str]:
 
 
 class CoWShadowManager:
-    """Maintains protected local shadow copies (simulated CoW) and Canary decoys for Tier 1."""
+    """Maintains protected local shadow copies (simulated CoW) and Canary/Read-Honeytoken decoys."""
 
     def __init__(self, watch_root: Path, shadow_root: Path) -> None:
         self.watch_root = watch_root.resolve()
@@ -64,13 +65,14 @@ class CoWShadowManager:
         self.shadow_root.mkdir(parents=True, exist_ok=True)
         self.baselines: Dict[str, FileBaseline] = {}
         self.canary_paths: set[str] = set()
+        self.read_honeytoken_paths: set[str] = set()
 
     def build_baseline_and_plant_canaries(
         self,
         tier1_folders: set[str],
         max_shadow_file_bytes: int = 10 * 1024 * 1024,
     ) -> int:
-        """Record mtime/hash baselines, create protected CoW shadows for Tier 1, and plant canaries."""
+        """Record mtime/hash baselines, create protected CoW shadows for Tier 1, and plant decoys."""
         now = time.time()
         indexed = 0
 
@@ -89,7 +91,7 @@ class CoWShadowManager:
                 except OSError:
                     pass
 
-            # Plant hidden Canary decoy with non-business extension (.sme_decoy)
+            # Plant hidden write/delete Canary decoy with non-business extension (.sme_decoy)
             canary_path = entry / CANARY_FILENAME
             if not canary_path.exists():
                 canary_path.write_bytes(
@@ -99,10 +101,26 @@ class CoWShadowManager:
                 os.utime(canary_path, (old_ts, old_ts))
             self.canary_paths.add(str(canary_path.resolve()))
 
+            # Plant Read-Honeytoken bait file in Tier 1 folders to catch silent AI spy recon
+            if is_tier1:
+                honeytoken_path = entry / READ_HONEYTOKEN_FILENAME
+                if not honeytoken_path.exists():
+                    honeytoken_path.write_text(
+                        "SME-IMMUNE-READ-HONEYTOKEN: DO NOT OPEN. ACCESS TRIGGERS GUARDHOUSE CHALLENGE.\n"
+                        "ADMIN_USER=fake_decoy_only\n"
+                        "API_KEY=DECOY-0000-0000-TRAP\n",
+                        encoding="utf-8",
+                    )
+                    old_ts = now - (380 * SECONDS_PER_DAY)
+                    os.utime(honeytoken_path, (old_ts, old_ts))
+                self.read_honeytoken_paths.add(str(honeytoken_path.resolve()))
+
             for dirpath, _dirnames, filenames in os.walk(entry):
                 for fname in filenames:
-                    if fname.startswith(".") or fname.endswith(
-                        (".sim_locked", ".locked", ".enc", ".crypt")
+                    if (
+                        fname.startswith(".")
+                        or fname == READ_HONEYTOKEN_FILENAME
+                        or fname.endswith((".sim_locked", ".locked", ".enc", ".crypt"))
                     ):
                         continue
                     fpath = (Path(dirpath) / fname).resolve()
@@ -149,6 +167,13 @@ class CoWShadowManager:
             path.name == CANARY_FILENAME
             or path.name.startswith(f"{CANARY_FILENAME}.")
             or str(path.resolve()) in self.canary_paths
+        )
+
+    def is_read_honeytoken(self, path: Path) -> bool:
+        """Return True if path matches a planted Read-Honeytoken recon trap file."""
+        return (
+            path.name == READ_HONEYTOKEN_FILENAME
+            or str(path.resolve()) in self.read_honeytoken_paths
         )
 
     def lookup_baseline(self, path: Path) -> Optional[FileBaseline]:

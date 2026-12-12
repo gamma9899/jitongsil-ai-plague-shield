@@ -224,3 +224,68 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
         text=True,
     )
     assert "OK:20" in dwg_count_out
+
+    # 6. Military-Doctrine Guardhouse & Anti-Spy E2E (Read-Honeytoken -> Lockout; Mass-Read -> Pass)
+    spy_honey = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "honeytoken"})
+    assert spy_honey.status_code == 200
+    honey_data = spy_honey.json()
+    assert any("read_honeytoken_triggered" in ev["signals"] for ev in honey_data["events"])
+    assert any(ev["challenge_required"] is True for ev in honey_data["events"])
+    assert len(honey_data["challenges"]) >= 1
+    honey_ch = honey_data["challenges"][0]
+    assert honey_ch["status"] == "pending"
+    assert any(
+        btn["action"] == "verify_challenge_and_resume"
+        for rpt in honey_data["reports"]
+        for btn in rpt["recommended_playbooks"]
+    )
+
+    for wrong_guess in ("오답1", "오답2"):
+        w_res = client.post(
+            "/api/guardhouse/verify",
+            json={"challenge_id": honey_ch["challenge_id"], "answer": wrong_guess},
+        )
+        assert w_res.status_code == 200
+        w_data = w_res.json()
+        assert w_data["passed"] is False
+        assert w_data["locked_out"] is False
+
+    w3_res = client.post(
+        "/api/guardhouse/verify",
+        json={"challenge_id": honey_ch["challenge_id"], "answer": "오답3"},
+    )
+    assert w3_res.status_code == 200
+    w3_data = w3_res.json()
+    assert w3_data["passed"] is False
+    assert w3_data["locked_out"] is True
+    assert w3_data["challenge"]["status"] == "locked_out"
+    assert w3_data["smb_quarantine"] is not None
+    assert w3_data["smb_quarantine"]["executed"] is True
+
+    spy_mass = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "mass_read"})
+    assert spy_mass.status_code == 200
+    mass_data = spy_mass.json()
+    assert any("mass_read_exfiltration" in ev["signals"] for ev in mass_data["events"])
+    assert len(mass_data["challenges"]) >= 1
+    mass_ch = mass_data["challenges"][0]
+    assert mass_ch["status"] == "pending"
+
+    pass_res = client.post(
+        "/api/guardhouse/verify",
+        json={
+            "challenge_id": mass_ch["challenge_id"],
+            "answer": mass_data["guardhouse_brief"]["response_word"],
+        },
+    )
+    assert pass_res.status_code == 200
+    pass_data = pass_res.json()
+    assert pass_data["passed"] is True
+    assert pass_data["locked_out"] is False
+    assert pass_data["challenge"]["status"] == "passed"
+
+    rot_res = client.post("/api/guardhouse/rotate", json={})
+    assert rot_res.status_code == 200
+    rot_brief = rot_res.json()["guardhouse_brief"]
+    assert rot_brief["challenge_word"] != mass_data["guardhouse_brief"]["challenge_word"]
+    assert rot_brief["response_word"] != mass_data["guardhouse_brief"]["response_word"]
+

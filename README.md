@@ -1,36 +1,43 @@
-# SME Immune System (중소기업·공장용 오픈소스 AI 면역 보안 체계)
+# SME Immune System · 지휘통제실 (AI 에이전트 역병에 맞서는 군대식 기지 방어 체계)
 
-> **한 줄 요약**: 일반 무료 백신(Windows Defender)이 막아주지 못하는 **회사 공용 NAS 도면·회계 DB의 랜섬웨어 전멸 사고**를 막기 위해, **불변 금고(Pull 백업) + 경비원(자동 차단) + 비전문가용 3줄 통역사**를 하나로 묶은 오픈소스 보안 체계입니다.
+> **한 줄 요약**: *"Situational Awareness"*가 경고한 자율 침투 AI 에이전트와 랜섬웨어의 위협 속에서, 중소기업·공장의 **정상 직원 업무는 100% 방해 없이 굴러가면서도** 외부 침입 AI 스파이는 **지휘통제실·위병소 암구호·가짜 기밀 지뢰밭·지하 불변 벙커**로 즉각 동결·격멸하는 오픈소스 방어 체계입니다.
 
 [![CI](https://img.shields.io/badge/CI-pytest%20%2B%20vite-emerald)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](#)
 
-*(English Summary: An open-source, low-cost "immune appliance" built for small businesses and factories without dedicated SOC teams. It pairs metadata-only business-value triage and an inbound-blocked Pull Restic backup vault with hardcoded-OT-safe Red/Blue verification, sub-second rule-based quarantine, and strict Pydantic Korean incident translation.)*
+*(English Summary: A military-doctrine open-source "immune garrison & command center" built for small businesses and factories facing autonomous AI cyber agents and ransomware. It combines zero-click Command Center profiling, a hash-verified Guardhouse Challenge-Response (`문어/답어`) immune to prompt injection, Read-Honeytoken minefields, silent mass-read exfiltration checkpoints, an inbound-blocked Pull Restic bunker, and hardcoded-OT-safe Red/Blue drills.)*
 
 ---
 
-## 1. 30초 만에 이해하기: 왜 만들었나요?
+## 1. 군대식 방어 교리 ↔ 실제 보안 기술 매핑
 
-대부분의 중소기업·공장은 보안 예산도, 전담 보안 인력도 없습니다. 그런데 실제 회사가 문을 닫는 랜섬웨어 사고는 PC 1대가 아니라 아래 사각지대에서 발생합니다.
-
-1. 직원 PC 중 1대가 감염되어 **공용 NAS의 10년 치 납품 도면·회계 장부를 통째로 암호화**합니다.
-2. NAS에 꽂아둔 USB 외장하드나 공유 드라이브 백업까지 한꺼번에 잠깁니다.
-3. 공장 설비(PLC)에 강한 보안 점검을 돌렸다가 생산 라인이 멈추거나, 보안 경고를 이해 못 해 그냥 "허용"을 눌러버립니다.
-
-**SME Immune System**은 대기업용 무거운 보안 관제(Wazuh, Suricata 등) 대신, **작은 회사가 바로 쓸 수 있는 현실적인 4가지 방어막**을 제공합니다.
-
----
-
-## 2. 무료 백신(Windows Defender)과 무엇이 다른가요?
-
-**이 프로젝트는 Windows Defender를 대체하지 않습니다.** 오히려 함께 사용할 때 가장 강력합니다.
-
-| 보호 영역 | 일반 무료 백신 (Windows Defender) | SME Immune System (본 프로젝트) |
+| 군대식 방어 개념 | 실제 보안 모듈 | 작동 방식 (내부 직원은 편하게, 침입 AI는 완벽 차단) |
 | :--- | :--- | :--- |
-| **직원 PC 개별 바이러스 차단** | **매우 강함** (OS 커널 레벨 방어 권장) | 보완 역할 (공유폴더 이상 변조 감시) |
-| **회사 핵심 자산 자동 선별** | 지원 안 함 (모든 파일을 똑같이 취급) | **업종·냉동기간 기반 Tier 1 자동 선별** (본문 0바이트 열람) |
-| **랜섬웨어가 못 지우는 백업 금고** | 지원 안 함 (연결된 외장하드도 같이 암호화됨) | **인바운드 100% 차단 Pull 전용 Restic 금고** |
+| **지휘통제실 (작전참모)** | [`core-agents/command_center/`](core-agents/command_center/) | 설치 즉시 사내망 자산과 파일 메타데이터(본문 0바이트)를 탐색해 업종 제한 없이 맞춤형 방어 전략 자동 수립 |
+| **위병소 수하 · 일일 암구호** | [`core-agents/guardhouse/`](core-agents/guardhouse/) | 의심 행동 시 즉시 일시정지(`SIGSTOP`) 후 문어/답어 수하 — 내부 직원은 3초 만에 통과, AI 에이전트는 3회 오답 시 즉시 NAS 절단 |
+| **가짜 기밀 지뢰밭 + 반출 검문소** | [`endpoint-daemon/`](endpoint-daemon/) | 정상 직원이 안 여는 `00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt` 열람 즉시 포착 + 10초 내 핵심 도면 5개 이상 대량 열람·유출 검문 |
+| **지하 불변 탄약고 (벙커)** | [`backup-vault/`](backup-vault/) | 인바운드 방화벽 100% 차단(`INPUT=DROP`) + 오직 벙커가 읽기 전용(`vault_ro`)으로 끌어가는 Pull Restic 백업 |
+| **3줄 상황 보고 (SITREP)** | [`core-agents/translator/`](core-agents/translator/) | 어려운 보안 로그 대신 `무슨 일 / 방치 피해 / 차단 완료` 3줄 한국어 요약 + 원클릭 복구·되돌리기 버튼 제공 |
+
+---
+
+## 2. 왜 기존 무료 백신과 함께 써야 하나요?
+
+대부분의 중소기업·공장은 보안 예산도, 전담 보안 인력도 없습니다. 그런데 실제 회사가 문을 닫는 사고는 직원 PC 1대가 아니라 아래 사각지대에서 발생합니다.
+
+1. AI 에이전트나 악성코드가 정상 계정 권한을 훔쳐 **암호화 없이 공용 NAS의 10년 치 도면·회계 DB를 조용히 읽어 유출(Silent Exfiltration)** 하거나 순식간에 암호화합니다.
+2. NAS에 꽂아둔 USB 외장하드나 공유 드라이브 백업까지 한꺼번에 잠깁니다.
+3. 공장 설비(PLC)에 무거운 보안 점검을 돌렸다가 생산 라인이 멈추거나, 복잡한 경고창 때문에 직원이 실수로 "허용"을 눌러버립니다.
+
+**이 프로젝트는 Windows Defender를 대체하지 않습니다.** 개인 PC 바이러스 방어는 무료 OS 백신에 맡기고, 본 시스템은 **회사 공용 NAS와 생산 설비를 지키는 기지 위병소·불변 벙커** 역할을 함께 수행합니다.
+
+| 보호 영역 | 일반 무료 백신 (Windows Defender) | SME Immune System · 지휘통제실 |
+| :--- | :--- | :--- |
+| **직원 PC 개별 바이러스 차단** | **매우 강함** (OS 커널 레벨 방어 권장) | 보완 역할 (공유폴더 이상 변조·열람 감시) |
+| **조용히 훔쳐보는 AI 스파이 색출** | 지원 안 함 (단순 파일 열기는 통과시킴) | **Read-Honeytoken 미끼 + 단시간 대량 열람 검문 + 위병소 암구호 수하** |
+| **회사 핵심 자산 자동 선별** | 지원 안 함 (모든 파일을 똑같이 취급) | **지휘통제실 무클릭 메타데이터 분석 기반 Tier 1 자동 선별** (본문 0B) |
+| **랜섬웨어가 못 지우는 백업 금고** | 지원 안 함 (연결된 외장하드도 같이 암호화됨) | **인바운드 100% 차단 Pull 전용 Restic 벙커** |
 | **NAS 공유폴더 긴급 차단** | 원격 PC에서 날아오는 SMB 공격 제어 어려움 | **NAS 측 SMB 세션 즉시 강제 절단 (`smbcontrol`)** |
 | **공장 설비(PLC) 보호 점검** | 지원 안 함 | **Modbus 502 등 OT 장비 공격 코드 레벨 원천 차단** |
 | **대표/공장장용 사고 보고** | 영어/전문용어 경고창 | **3줄 한국어 번역 + 1클릭 되돌리기(롤백) 버튼** |

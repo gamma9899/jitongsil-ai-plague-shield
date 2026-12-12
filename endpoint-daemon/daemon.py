@@ -31,7 +31,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from entropy import CANARY_FILENAME, CoWShadowManager, calculate_shannon_entropy  # noqa: E402
+from entropy import (  # noqa: E402
+    CANARY_FILENAME,
+    READ_HONEYTOKEN_FILENAME,
+    CoWShadowManager,
+    calculate_shannon_entropy,
+)
 from responder import AutomatedResponder, identify_suspect_process  # noqa: E402
 from shared.schemas import (  # noqa: E402
     AnomalyEvent,
@@ -53,6 +58,8 @@ DEFAULT_FOLDER_AFFINITY: Dict[str, set[str]] = {
 COLD_FILE_THRESHOLD_DAYS = 180
 HIGH_ENTROPY_THRESHOLD = 7.5
 VELOCITY_WINDOW_SECONDS = 5.0
+MASS_READ_WINDOW_SECONDS = 10.0
+MASS_READ_FILE_THRESHOLD = 5
 
 
 class AnomalyDetectorHandler(FileSystemEventHandler):
@@ -78,9 +85,12 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
 
         # Sliding window of recent write events per folder: deque of (ts, path, entropy)
         self.recent_writes: Dict[str, Deque[Tuple[float, Path, float]]] = {}
+        # Sliding window of recent read/open events per folder: deque of (ts, path)
+        self.recent_reads: Dict[str, Deque[Tuple[float, Path]]] = {}
         self.handled_pids: set[int] = set()
         self.emitted_events: List[AnomalyEvent] = []
         self._suppress_until: float = 0.0
+        self._ignore_open_until: Dict[str, float] = {}
 
     def _folder_key_for(self, path: Path) -> str:
         try:
@@ -98,6 +108,8 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
     def _safe_read_entropy(self, path: Path) -> float:
         try:
             if path.is_file():
+                resolved_key = str(path.resolve())
+                self._ignore_open_until[resolved_key] = time.time() + 0.6
                 with path.open("rb") as handle:
                     return calculate_shannon_entropy(handle.read(65536))
         except OSError:
@@ -114,6 +126,113 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             f"action={event.action_taken}",
             flush=True,
         )
+
+    def _evaluate_read_open(self, target_path: Path) -> None:
+        """Detect silent AI spy recon (Read-Honeytoken access or rapid mass reads)."""
+        now = time.time()
+        if now < self._suppress_until:
+            return
+
+        resolved_key = str(target_path.resolve())
+        if now < self._ignore_open_until.get(resolved_key, 0.0):
+            return
+
+        if not target_path.exists() or target_path.is_dir():
+            return
+
+        folder_key = self._folder_key_for(target_path)
+        tier, sensitivity = self._tier_info(folder_key)
+        allowed_procs = DEFAULT_FOLDER_AFFINITY.get(folder_key, set())
+
+        # Case A: Read-Honeytoken bait file opened (never touched by normal workflow)
+        if self.cow_manager.is_read_honeytoken(target_path):
+            proc_info = identify_suspect_process(target_path, allowed_procs)
+            if proc_info.pid and proc_info.pid in self.handled_pids:
+                return
+            pause_note = self.responder.pause_process(proc_info.pid)
+            if proc_info.pid:
+                self.handled_pids.add(proc_info.pid)
+
+            signals = [AnomalySignalType.READ_HONEYTOKEN_TRIGGERED]
+            if proc_info.name != "unknown" and proc_info.name not in allowed_procs:
+                signals.append(AnomalySignalType.PROCESS_FOLDER_MISMATCH)
+
+            event = AnomalyEvent(
+                host=self.host_name,
+                target_path=str(target_path),
+                folder_tier=tier,
+                signals=signals,
+                process_pid=proc_info.pid,
+                process_name=proc_info.name,
+                process_cmdline=proc_info.cmdline,
+                modified_file_count=1,
+                window_seconds=0.0,
+                canary_triggered=True,
+                challenge_required=True,
+                risk_score=95,
+                stage=ResponseStage.STAGE_1_PAUSE,
+                action_taken=f"{pause_note}; 위병소 수하(암구호 확인) 대기 중",
+                dry_run=self.responder.dry_run,
+                recoverable_files=[],
+            )
+            self._record_event(event)
+            return
+
+        # Skip hidden files & write-canary for mass-read counting
+        if target_path.name.startswith(".") or target_path.name == READ_HONEYTOKEN_FILENAME:
+            return
+
+        baseline = self.cow_manager.lookup_baseline(target_path)
+        is_protected_scope = (
+            sensitivity == MonitoringSensitivity.MAXIMUM
+            or (baseline is not None and baseline.age_days >= COLD_FILE_THRESHOLD_DAYS)
+        )
+        if not is_protected_scope:
+            return
+
+        # Case B: Silent Mass-Read Exfiltration on Tier 1 / Cold Archive files
+        read_window = self.recent_reads.setdefault(folder_key, deque())
+        read_window.append((now, target_path))
+        while read_window and (now - read_window[0][0]) > MASS_READ_WINDOW_SECONDS:
+            read_window.popleft()
+
+        unique_read_files = {p for _, p in read_window}
+        if len(unique_read_files) < MASS_READ_FILE_THRESHOLD:
+            return
+
+        proc_info = identify_suspect_process(target_path, allowed_procs)
+        if proc_info.pid and proc_info.pid in self.handled_pids:
+            return
+
+        pause_note = self.responder.pause_process(proc_info.pid)
+        if proc_info.pid:
+            self.handled_pids.add(proc_info.pid)
+
+        signals = [AnomalySignalType.MASS_READ_EXFILTRATION]
+        if proc_info.name != "unknown" and proc_info.name not in allowed_procs:
+            signals.append(AnomalySignalType.PROCESS_FOLDER_MISMATCH)
+
+        event = AnomalyEvent(
+            host=self.host_name,
+            target_path=str(target_path),
+            folder_tier=tier,
+            signals=signals,
+            process_pid=proc_info.pid,
+            process_name=proc_info.name,
+            process_cmdline=proc_info.cmdline,
+            modified_file_count=len(unique_read_files),
+            window_seconds=round(now - read_window[0][0], 2) if read_window else 0.0,
+            cold_file_age_days=baseline.age_days if baseline else None,
+            canary_triggered=False,
+            challenge_required=True,
+            risk_score=85,
+            stage=ResponseStage.STAGE_1_PAUSE,
+            action_taken=f"{pause_note}; 대량 읽기 반출 의심 — 위병소 암구호 수하 발동",
+            dry_run=self.responder.dry_run,
+            recoverable_files=[],
+        )
+        self._record_event(event)
+        read_window.clear()
 
     def _evaluate_path(
         self,
@@ -279,6 +398,10 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
     def on_deleted(self, event: FileSystemEvent) -> None:
         if not event.is_directory:
             self._evaluate_path(Path(str(event.src_path)), deleted=True)
+
+    def on_opened(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._evaluate_read_open(Path(str(event.src_path)))
 
 
 def load_tier_map(policy_file: Optional[Path]) -> Dict[str, FolderTier]:

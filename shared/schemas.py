@@ -84,12 +84,14 @@ class MonitoringSensitivity(str, Enum):
 
 
 class AnomalySignalType(str, Enum):
-    """The 4 lightweight rule/statistical anomaly signals in Module 3."""
+    """Lightweight rule/statistical anomaly signals in Module 3."""
 
     COLD_FILE_TAMPER = "cold_file_tamper"
     PROCESS_FOLDER_MISMATCH = "process_folder_mismatch"
     VELOCITY_ENTROPY_SPIKE = "velocity_entropy_spike"
     UNKNOWN_SMB_OR_CANARY = "unknown_smb_or_canary"
+    READ_HONEYTOKEN_TRIGGERED = "read_honeytoken_triggered"
+    MASS_READ_EXFILTRATION = "mass_read_exfiltration"
 
 
 class ResponseStage(str, Enum):
@@ -111,6 +113,7 @@ class PlaybookActionType(str, Enum):
     """Pre-verified safe playbook buttons exposed to non-expert owners."""
 
     RESUME_PROCESS = "resume_process"
+    VERIFY_CHALLENGE_AND_RESUME = "verify_challenge_and_resume"
     TERMINATE_AND_RECOVER = "terminate_and_recover"
     AUTO_REMEDIATE_HOLE = "auto_remediate_hole"
     ROLLBACK_REMEDIATION = "rollback_remediation"
@@ -263,6 +266,7 @@ class AnomalyEvent(BaseModel):
     dry_run: bool = Field(default=True)
     recoverable_files: List[str] = Field(default_factory=list)
     smb_session_quarantined: bool = Field(default=False)
+    challenge_required: bool = Field(default=False)
 
 
 class PentestFinding(BaseModel):
@@ -393,4 +397,23 @@ class CompanyAdaptiveProfile(BaseModel):
     summary_ko: str
     tailored_scenarios: List[AdaptiveScenario] = Field(default_factory=list)
     generated_by: Literal["llm", "mock", "static_fallback"] = Field(default="mock")
+
+
+class GuardhouseChallenge(BaseModel):
+    """Military-style Guardhouse checkpoint challenge (문어/답어) issued on suspicious access."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    challenge_id: str = Field(default_factory=lambda: new_id("chal"))
+    event_id: str
+    host: str
+    process_pid: Optional[int] = Field(default=None)
+    target_path: str
+    reason_ko: str
+    challenge_word: str
+    status: Literal["pending", "passed", "locked_out"] = Field(default="pending")
+    attempts: int = Field(default=0, ge=0)
+    max_attempts: int = Field(default=3, ge=1, le=5)
+    created_at: datetime = Field(default_factory=utc_now)
+
 

@@ -151,6 +151,7 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
                 target_dir in cmdline
                 or target_path.parent.name in cmdline
                 or "mock_ransomware" in cmdline
+                or "mock_ai_spy" in cmdline
             ):
                 return ProcessInfo(pid=pid, name=name, cmdline=cmdline)
 

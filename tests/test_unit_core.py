@@ -26,7 +26,13 @@ for path_str in (str(REPO_ROOT), str(CORE_AGENTS_DIR), str(ENDPOINT_DAEMON_DIR))
         sys.path.insert(0, path_str)
 
 from daemon import AnomalyDetectorHandler  # noqa: E402
-from entropy import CANARY_FILENAME, LEGACY_CANARY_FILENAME, CoWShadowManager  # noqa: E402
+from entropy import (  # noqa: E402
+    CANARY_FILENAME,
+    LEGACY_CANARY_FILENAME,
+    READ_HONEYTOKEN_FILENAME,
+    CoWShadowManager,
+)
+from guardhouse import GuardhouseManager  # noqa: E402
 from llm_factory import LLMConfig, LLMFactory  # noqa: E402
 from responder import AutomatedResponder  # noqa: E402
 from shared.schemas import (  # noqa: E402
@@ -35,6 +41,7 @@ from shared.schemas import (  # noqa: E402
     AssetNode,
     AssetType,
     CheckMode,
+    FolderTier,
     PentestFinding,
     PlaybookActionType,
     ResponseStage,
@@ -349,4 +356,140 @@ def test_adaptive_command_center_custom_dental_lab_free_text(tmp_path: Path) -> 
     assert by_path["/01_구강스캔_데이터"].tier == TierLevel.TIER_1_CRITICAL
     assert by_path["/01_구강스캔_데이터"].backup_included is True
     assert by_path["/02_임시파일"].tier == TierLevel.TIER_4_EXCLUDE
+
+
+def test_read_honeytoken_and_mass_read_exfiltration_detection(tmp_path: Path) -> None:
+    """Verify Read-Honeytoken trap and Mass-Read Exfiltration trigger Stage 1 Pause + Challenge."""
+    watch_root = tmp_path / "nas_share"
+    tier1_dir = watch_root / "01_납품도면_최종"
+    tier1_dir.mkdir(parents=True)
+    old_mtime = time.time() - (300 * 86400)
+    for idx in range(1, 7):
+        dwg = tier1_dir / f"drawing_{idx:02d}.dwg"
+        dwg.write_bytes(b"AC1027_DWG_HEADER" * 16)
+        os.utime(dwg, (old_mtime, old_mtime))
+
+    shadow_root = tmp_path / "shadow"
+    cow = CoWShadowManager(watch_root=watch_root, shadow_root=shadow_root)
+    indexed = cow.build_baseline_and_plant_canaries(tier1_folders={"/01_납품도면_최종"})
+    assert indexed == 6
+    honeytoken_path = tier1_dir / READ_HONEYTOKEN_FILENAME
+    assert honeytoken_path.exists()
+
+    tier1_policy = FolderTier(
+        folder_path="/01_납품도면_최종",
+        tier=TierLevel.TIER_1_CRITICAL,
+        business_criticality_score=95,
+        irreplaceability_score=95,
+        lifecycle_signal_score=90,
+        value_density_score=85,
+        reference_centrality_score=90,
+        composite_score=92.0,
+        total_size_bytes=4096,
+        file_count=6,
+        oldest_mtime_days=300,
+        backup_included=True,
+        rationale_ko="테스트용 핵심 납품도면 폴더",
+    )
+
+    # Case 1: Silent AI Spy opens the Read-Honeytoken credential decoy -> Pause + Challenge
+    handler_honey = AnomalyDetectorHandler(
+        watch_root=watch_root,
+        cow_manager=cow,
+        responder=AutomatedResponder(dry_run=True, cow_manager=cow),
+        tier_map={"/01_납품도면_최종": tier1_policy},
+        events_log_path=tmp_path / "events_honey.jsonl",
+        host_name="test-pc",
+    )
+    handler_honey._evaluate_read_open(honeytoken_path)
+    assert len(handler_honey.emitted_events) == 1
+    ev_h = handler_honey.emitted_events[0]
+    assert AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in ev_h.signals
+    assert ev_h.stage == ResponseStage.STAGE_1_PAUSE
+    assert ev_h.challenge_required is True
+
+    offline_factory = LLMFactory(
+        LLMConfig(
+            provider="ollama",
+            mock_mode=False,
+            ollama_base_url="http://127.0.0.1:19999",
+            timeout_seconds=0.5,
+        )
+    )
+    rpt, source = translate_anomaly_event(ev_h, llm_factory=offline_factory)
+    assert source == "static_fallback"
+    assert PlaybookActionType.VERIFY_CHALLENGE_AND_RESUME in [
+        btn.action for btn in rpt.recommended_playbooks
+    ]
+
+    # Case 2: Rapid Mass-Read of 5 Tier 1 drawings -> Silent Exfiltration Checkpoint
+    handler_mass = AnomalyDetectorHandler(
+        watch_root=watch_root,
+        cow_manager=cow,
+        responder=AutomatedResponder(dry_run=True, cow_manager=cow),
+        tier_map={"/01_납품도면_최종": tier1_policy},
+        events_log_path=tmp_path / "events_mass.jsonl",
+        host_name="test-pc",
+    )
+    for idx in range(1, 5):
+        handler_mass._evaluate_read_open(tier1_dir / f"drawing_{idx:02d}.dwg")
+    assert len(handler_mass.emitted_events) == 0
+
+    handler_mass._evaluate_read_open(tier1_dir / "drawing_05.dwg")
+    assert len(handler_mass.emitted_events) == 1
+    ev_m = handler_mass.emitted_events[0]
+    assert AnomalySignalType.MASS_READ_EXFILTRATION in ev_m.signals
+    assert ev_m.stage == ResponseStage.STAGE_1_PAUSE
+    assert ev_m.challenge_required is True
+    assert ev_m.modified_file_count >= 5
+
+
+def test_guardhouse_challenge_response_pass_and_lockout() -> None:
+    """Verify salted SHA-256 Challenge-Response passes legitimate staff and locks out after 3 failures."""
+    gh = GuardhouseManager(initial_index=0)
+    brief = gh.get_commander_brief()
+    assert brief["challenge_word"] == "화랑"
+    assert brief["response_word"] == "백두산"
+
+    rotated = gh.rotate_challenge(custom_challenge="충무", custom_response="한라산")
+    assert rotated["challenge_word"] == "충무"
+    assert rotated["response_word"] == "한라산"
+
+    # Employee knows today's response word -> passes immediately
+    ch_pass = gh.issue_challenge(
+        event_id="evt-emp-1",
+        host="victim-pc",
+        target_path="/mnt/nas_share/01_납품도면_최종",
+        reason_ko="정상 직원 야근 대량 도면 열람 확인",
+    )
+    updated, passed, locked_out = gh.verify_answer(ch_pass.challenge_id, " 한라산 ")
+    assert passed is True
+    assert locked_out is False
+    assert updated.status == "passed"
+
+    # External AI spy fails 3 guesses -> permanent lockout
+    ch_spy = gh.issue_challenge(
+        event_id="evt-spy-2",
+        host="victim-pc",
+        target_path="/mnt/nas_share/01_납품도면_최종/00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt",
+        reason_ko="가짜 기밀 미끼 파일 열람",
+    )
+    for wrong_idx, guess in enumerate(["남산", "금강산"], start=1):
+        u, ok, newly_locked = gh.verify_answer(ch_spy.challenge_id, guess)
+        assert ok is False
+        assert newly_locked is False
+        assert u.status == "pending"
+        assert u.attempts == wrong_idx
+
+    u3, ok3, newly_locked3 = gh.verify_answer(ch_spy.challenge_id, "지리산")
+    assert ok3 is False
+    assert newly_locked3 is True
+    assert u3.status == "locked_out"
+    assert u3.attempts == 3
+
+    # Even submitting the right answer after lockout remains blocked
+    u4, ok4, newly_locked4 = gh.verify_answer(ch_spy.challenge_id, "한라산")
+    assert ok4 is False
+    assert newly_locked4 is False
+    assert u4.status == "locked_out"
 

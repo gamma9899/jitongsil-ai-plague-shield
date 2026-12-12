@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +27,7 @@ from command_center import (  # noqa: E402
     infer_company_profile,
     run_adaptive_bootstrap,
 )
+from guardhouse import GuardhouseManager  # noqa: E402
 from llm_factory import LLMFactory  # noqa: E402
 from red_blue_loop import (  # noqa: E402
     apply_blue_remediation,
@@ -38,10 +39,12 @@ from red_blue_loop import (  # noqa: E402
 from red_blue_loop.orchestrator import rollback_sandbox_nas_weak_password  # noqa: E402
 from shared.schemas import (  # noqa: E402
     AnomalyEvent,
+    AnomalySignalType,
     AssetNode,
     CompanyAdaptiveProfile,
     FolderMetadataSummary,
     FolderTier,
+    GuardhouseChallenge,
     PentestFinding,
     PlaybookActionType,
     TranslatedReport,
@@ -98,6 +101,26 @@ class SMBQuarantineRequest(BaseModel):
     dry_run: bool = Field(default=True)
 
 
+class SpySimRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["honeytoken", "mass_read"] = Field(default="honeytoken")
+
+
+class ChallengeVerifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    challenge_id: str
+    answer: str
+
+
+class ChallengeRotateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    challenge_word: Optional[str] = None
+    response_word: Optional[str] = None
+
+
 class SystemState:
     """In-memory dashboard state synchronized with live Docker sandbox containers."""
 
@@ -114,6 +137,7 @@ class SystemState:
         self.adaptive_profile: Optional[CompanyAdaptiveProfile] = None
         self.bootstrap_completed: bool = False
         self.bootstrap_log: List[str] = []
+        self.guardhouse = GuardhouseManager()
 
 
 state = SystemState()
@@ -170,7 +194,7 @@ def _collect_live_nas_metadata() -> List[FolderMetadataSummary]:
         "    fc, total, exts, samples, oldest, newest = 0, 0, Counter(), [], 0, None\n"
         "    for dp, _, fns in os.walk(entry):\n"
         "        for fn in sorted(fns):\n"
-        "            if fn.startswith('.'):\n"
+        "            if fn.startswith('.') or fn == '00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt' or fn.endswith('.sim_locked'):\n"
         "                continue\n"
         "            p = Path(dp) / fn\n"
         "            st = p.stat()\n"
@@ -304,6 +328,10 @@ def get_status() -> Dict[str, Any]:
         "reports": [r.model_dump(mode="json") for r in state.reports[-10:]],
         "last_remediation_notice": state.last_remediation_notice,
         "smb_quarantine_log": state.smb_quarantine_log[-5:],
+        "guardhouse_brief": state.guardhouse.get_commander_brief(),
+        "active_challenges": [
+            c.model_dump(mode="json") for c in state.guardhouse.list_challenges()[-10:]
+        ],
         "llm_stats": {
             "provider": state.llm_factory.config.provider,
             "mock_mode": state.llm_factory.config.mock_mode,
@@ -632,6 +660,198 @@ def reset_sandbox_demo_hole() -> Dict[str, Any]:
     rollback_sandbox_nas_weak_password("1234")
     state.last_remediation_notice = None
     return {"status": "reset", "message_ko": "샌드박스 NAS 테스트용 취약 비밀번호(admin/1234)를 복원했습니다."}
+
+
+@app.post("/api/guardhouse/rotate")
+def rotate_guardhouse_password(
+    req: ChallengeRotateRequest = Body(default_factory=ChallengeRotateRequest),
+) -> Dict[str, Any]:
+    """Rotate the daily military challenge-response password (문어/답어)."""
+    brief = state.guardhouse.rotate_challenge(
+        custom_challenge=req.challenge_word,
+        custom_response=req.response_word,
+    )
+    return {
+        "guardhouse_brief": brief,
+        "message_ko": (
+            f"오늘의 위병소 암구호를 '{brief['challenge_word']} -> {brief['response_word']}'로 갱신했습니다."
+        ),
+    }
+
+
+@app.post("/api/guardhouse/verify")
+def verify_guardhouse_challenge(req: ChallengeVerifyRequest) -> Dict[str, Any]:
+    """Verify employee challenge-response answer; lock out & cut NAS SMB after 3 failures."""
+    try:
+        challenge, passed, newly_locked_out = state.guardhouse.verify_answer(
+            req.challenge_id, req.answer
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Challenge not found: {exc}") from exc
+
+    if passed:
+        return {
+            "challenge": challenge.model_dump(mode="json"),
+            "passed": True,
+            "locked_out": False,
+            "smb_quarantine": None,
+            "message_ko": "암구호 확인 완료! 정당한 내부 직원으로 판별되어 일시정지된 작업을 정상 재개했습니다.",
+        }
+
+    if newly_locked_out or challenge.status == "locked_out":
+        sessions_before = list_active_smb_sessions()
+        smb_result = quarantine_smb_client(share_name="share", dry_run=False)
+        entry = {
+            **smb_result,
+            "active_sessions_before": sessions_before,
+            "trigger": f"guardhouse_lockout:{challenge.challenge_id}",
+            "message_ko": f"NAS 공유폴더(share) SMB 연결 긴급 차단 실행 완료 (암구호 3회 오답 격리)",
+        }
+        state.smb_quarantine_log.append(entry)
+        return {
+            "challenge": challenge.model_dump(mode="json"),
+            "passed": False,
+            "locked_out": True,
+            "smb_quarantine": entry,
+            "message_ko": (
+                "위병소 암구호 3회 불일치! 비인가 AI 에이전트로 확정하여 "
+                "강제 격멸 및 NAS SMB 세션을 즉시 차단했습니다."
+            ),
+        }
+
+    remaining = max(0, challenge.max_attempts - challenge.attempts)
+    return {
+        "challenge": challenge.model_dump(mode="json"),
+        "passed": False,
+        "locked_out": False,
+        "smb_quarantine": None,
+        "message_ko": f"답어가 일치하지 않습니다. 남은 기회 {remaining}회 (3회 오답 시 즉시 NAS 격리)",
+    }
+
+
+@app.post("/api/sandbox/simulate-ai-spy")
+def simulate_sandbox_ai_spy(
+    req: SpySimRequest = Body(default_factory=SpySimRequest),
+) -> Dict[str, Any]:
+    """Simulate a silent AI spy attack (honeytoken or mass_read) inside victim-pc and issue Guardhouse checkpoint."""
+    if POLICY_PATH.exists():
+        _docker_cmd(["cp", str(POLICY_PATH), "sme-victim-pc:/app/tier_policy.json"])
+
+    _docker_cmd(
+        [
+            "exec",
+            "-e",
+            "FORCE_RESET_NAS=true",
+            "sme-victim-nas",
+            "bash",
+            "-c",
+            "rm -f /share/01_납품도면_최종/*.sim_locked /share/01_납품도면_최종/00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt && python3 /opt/nas/init_nas.py >/dev/null",
+        ],
+        timeout=15.0,
+    )
+
+    spy_cmd = (
+        "python3 -u /app/mock_ai_spy.py --mode honeytoken --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --delay 0.25"
+        if req.mode == "honeytoken"
+        else "python3 -u /app/mock_ai_spy.py --mode mass_read --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --count 8 --delay 0.2"
+    )
+
+    test_script = f"""
+set -e
+rm -f /var/lib/sme-daemon/events.jsonl
+rm -rf /var/lib/sme-daemon/cow_shadow
+rm -f /mnt/nas_share/01_납품도면_최종/00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt
+PYTHONPATH=/app:/app/endpoint-daemon python3 -u /app/endpoint-daemon/daemon.py \\
+    --watch-root /mnt/nas_share \\
+    --policy-file /app/tier_policy.json \\
+    --shadow-root /var/lib/sme-daemon/cow_shadow \\
+    --events-log /var/lib/sme-daemon/events.jsonl \\
+    --live-sandbox --duration 7 > /tmp/api_spy_daemon.log 2>&1 &
+DPID=$!
+for _i in $(seq 1 30); do
+    if [ -f "/mnt/nas_share/01_납품도면_최종/00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt" ]; then
+        break
+    fi
+    sleep 0.15
+done
+sleep 0.8
+set +e
+{spy_cmd} > /tmp/api_spy.log 2>&1 &
+RPID=$!
+WAIT_TICKS=0
+while kill -0 "$RPID" 2>/dev/null; do
+    PSTATE=$(ps -o stat= -p "$RPID" 2>/dev/null | tr -d ' ')
+    if [[ "${{PSTATE}}" == T* ]] || [[ "${{WAIT_TICKS}}" -ge 35 ]]; then
+        break
+    fi
+    sleep 0.2
+    WAIT_TICKS=$((WAIT_TICKS + 1))
+done
+if kill -0 "$RPID" 2>/dev/null; then
+    kill -9 "$RPID" 2>/dev/null || true
+    wait "$RPID" 2>/dev/null
+    REXIT=137
+else
+    wait "$RPID"
+    REXIT=$?
+fi
+set -e
+sleep 1.0
+wait $DPID || true
+echo "REXIT=${{REXIT}}"
+if [ -f /var/lib/sme-daemon/events.jsonl ]; then
+    cat /var/lib/sme-daemon/events.jsonl
+fi
+"""
+    proc = _docker_cmd(["exec", "sme-victim-pc", "bash", "-c", test_script], timeout=30.0)
+    if proc.returncode != 0:
+        raise HTTPException(
+            status_code=500, detail=f"AI spy sandbox simulation failed: {proc.stderr}"
+        )
+
+    lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
+    spy_exit = 0
+    events: List[AnomalyEvent] = []
+    for ln in lines:
+        if ln.startswith("REXIT="):
+            spy_exit = int(ln.split("=", 1)[1])
+        elif ln.startswith("{"):
+            events.append(AnomalyEvent.model_validate_json(ln))
+
+    issued_challenges: List[GuardhouseChallenge] = []
+    translated: List[TranslatedReport] = []
+    for ev in events:
+        state.anomaly_events.append(ev)
+        if ev.challenge_required:
+            reason_ko = (
+                "가짜 기밀 미끼 파일(00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt) 열람 탐지"
+                if AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in ev.signals
+                else (
+                    f"단시간 핵심 자산({ev.target_path}) 대량 열람·반출 의심 탐지 "
+                    f"({ev.modified_file_count}건/{ev.window_seconds:.1f}초)"
+                )
+            )
+            ch = state.guardhouse.issue_challenge(
+                event_id=ev.event_id,
+                host=ev.host,
+                target_path=ev.target_path,
+                reason_ko=reason_ko,
+                process_pid=ev.process_pid,
+            )
+            issued_challenges.append(ch)
+        rpt, _src = translate_anomaly_event(ev, llm_factory=state.llm_factory)
+        state.reports.append(rpt)
+        translated.append(rpt)
+
+    return {
+        "mode": req.mode,
+        "spy_exit_code": spy_exit,
+        "stopped_mid_flight": spy_exit != 0,
+        "events": [e.model_dump(mode="json") for e in events],
+        "challenges": [c.model_dump(mode="json") for c in issued_challenges],
+        "reports": [r.model_dump(mode="json") for r in translated],
+        "guardhouse_brief": state.guardhouse.get_commander_brief(),
+    }
 
 
 if DASHBOARD_DIST.exists():

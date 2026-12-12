@@ -48,7 +48,10 @@ def scan_folder_metadata(
 
         for dirpath, _dirnames, filenames in os.walk(entry):
             for fname in sorted(filenames):
-                if fname.startswith("."):
+                if (
+                    fname.startswith(".")
+                    or fname == "00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt"
+                ):
                     continue
                 fpath = Path(dirpath) / fname
                 try:

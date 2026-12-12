@@ -38,6 +38,7 @@ services:
     volumes:
       - nas_share_data:/mnt/nas_share
       - ./mock_ransomware.py:/app/mock_ransomware.py:ro
+      - ./mock_ai_spy.py:/app/mock_ai_spy.py:ro
       - ../endpoint-daemon:/app/endpoint-daemon:ro
       - ../shared:/app/shared:ro
     networks:
