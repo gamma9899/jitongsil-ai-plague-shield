@@ -77,9 +77,17 @@ export default function App() {
       headers: { "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const data = await res.json();
+    const text = await res.text();
+    let data = {};
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { detail: text };
+      }
+    }
     if (!res.ok) {
-      throw new Error(data.detail || "요청 처리 실패");
+      throw new Error((data && data.detail) || text || `요청 처리 실패 (HTTP ${res.status})`);
     }
     return data;
   }

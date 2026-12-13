@@ -185,7 +185,9 @@ class SystemState:
         self.last_persistence_report: Optional[PersistenceDriftReport] = None
         self.last_egress_observations: List[EgressObservation] = []
         self.egress_blocklist: List[str] = []
-        self.simulate_no_nas_mode: bool = False
+        self.simulate_no_nas_mode: bool = (
+            os.environ.get("SIMULATE_NO_NAS", "false").lower() == "true"
+        )
         self.cached_vault_inbound_drop: Optional[bool] = None
         self.patrol_scheduler = AutonomousPatrolScheduler(
             persistence_fn=lambda: _patrol_persistence_job(),
