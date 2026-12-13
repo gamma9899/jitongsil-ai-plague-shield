@@ -185,7 +185,7 @@ def inspect_sandbox_egress_posture(container: str = "sme-victim-pc") -> Dict[str
         "import json, psutil\n"
         "conns = []\n"
         "for c in psutil.net_connections(kind='inet'):\n"
-        "    if c.raddr:\n"
+        "    if c.raddr and not c.raddr.ip.startswith('127.') and c.raddr.ip != '::1':\n"
         "        pname = 'unknown'\n"
         "        try:\n"
         "            if c.pid:\n"

@@ -1,90 +1,92 @@
-# 🩺 설치·운영 상태 점검 & 항목별 제어 매뉴얼 (`OPERATIONS_GUIDE`)
+# 🩺 Operations & Per-Item Control Manual (`OPERATIONS_GUIDE`)
 
-> **이 문서는 누구를 위한 것인가요?**  
-> 보안 전문 인력이 없는 중소기업 대표님, 공장장님, 관리 담당자님이 **“지금 이 프로그램이 진짜 잘 돌아가고 있는지” 한눈에 보고, 문제가 뜬 항목만 버튼 한 번으로 바로 고칠 수 있도록** 설명한 운영 안내서입니다.
+🇺🇸 **English** | 🇰🇷 [한국어](OPERATIONS_GUIDE.ko.md) | [🏠 README](../README.md)
 
----
-
-## 1. 설치 직후 처음 5분 따라하기 (체크리스트)
-
-프로그램을 실행한 뒤 웹 브라우저에서 **`http://127.0.0.1:8000`** 을 열면 먼저 **지휘통제실(Command & Control)** 탭이 열립니다.  
-그다음 상단 메뉴 오른쪽의 **`🩺 설치·운영 상태 점검 & 항목별 제어`** 탭으로 이동해 아래 순서대로 확인하세요.
-
-1. 상단 배너의 **설치·운영 상태 점수**를 확인합니다 (`0~100점`).
-2. 노란색(**확인 필요**)이나 빨간색(**긴급 조치 필요**) 카드가 보이면, 우측 상단의 **`[안전 항목 일괄 자동 조치]`** 버튼을 한 번 누릅니다.
-3. 대부분의 초기 설정(사내망 자산 탐색, Tier 1 핵심 폴더 자동 분류, 첫 불변 백업 스냅샷, 잠복 말뚝 기준선 등록, 출구 세관 점검)이 **약 10~20초 만에 자동으로 정상화**됩니다.
-4. 점수가 **100 / 100점 (10/10 정상)** 이 되었는지 확인합니다.
-5. `지휘통제실` 탭으로 돌아와 **오늘의 위병소 암구호(문어/답어)** 를 확인하고, **PC 안에 파일로 저장하지 말고** 공장 칠판이나 아침 조회·메모장 등 물리적(PC 바깥) 방법으로만 공유합니다.
-
-![설치·운영 상태 점검 상단 점수 배너 및 1~4번 점검 카드 실행 캡처](images/04-health-control-center.png)
-*▲ 실제 실행 화면: 문제 항목을 발견했을 때 점수와 원인을 바로 보여주고 우측 버튼 한 번으로 일괄/개별 제어하는 화면*
+> **Who is this guide for?**  
+> Small business owners, plant managers, and IT generalists with **no dedicated security team** who want to check at a glance whether every defense layer is working properly and resolve any single warning with a safe, reversible 1-click button.
 
 ---
 
-## 2. 10대 핵심 점검 항목 및 항목별 1클릭 제어 버튼 안내
+## 1. First 5 Minutes Checklist After Installation
 
-대시보드의 **`설치·운영 상태 점검 & 항목별 제어`** 탭에는 아래 10개 카드가 실시간으로 표시됩니다. 모든 카드마다 **"왜 중요한가요?"** 쉬운 설명과 함께 해당 기능만 단독으로 제어하는 전용 버튼이 붙어 있습니다.
+Open **`http://127.0.0.1:8000/?lang=en`** after launching `bash scripts/quickstart.sh` (or click **`EN`** in the top-right header).  
+You will land on **Command Center (Defense Ops)**. Next, switch to **`Health & Per-Item Control Center`** in the top navigation bar:
 
-| 번호 | 점검 항목 (`check_id`) | 상태가 노랑/빨강일 때 의미 | 우측 1클릭 제어 버튼이 하는 일 |
-| :--- | :--- | :--- | :--- |
-| **1** | **사내망 보호·격리 컨테이너(4개) 가동** (`sandbox_infra`) | NAS·PC·공장PLC·백업 금고 4개 격리 노드 중 일부가 아직 꺼져 있거나 응답 대기 상태 | Docker 격리망 노드 4개와 금고 방화벽(`INPUT=DROP`) 연결 상태를 즉시 재스캔 |
-| **2** | **지휘통제실 자율 탐색 및 Tier 1 보호** (`command_center_profile`) | 사내 폴더 메타데이터(본문 0바이트) 탐색 및 업종 맞춤 전략 편성이 아직 실행되기 전 | 클릭·업종 선택 없이 0바이트 메타데이터 재분석 + Tier 1 핵심 폴더 자동 지정 |
-| **3** | **불변 Pull 전용 백업 금고** (`vault_pull_backup`) | 금고 내부에 Restic 스냅샷이 0건이거나 인바운드 차단이 확인되지 않음 | 읽기 전용(`vault_ro`) 계정으로 핵심 폴더 최신 스냅샷을 금고 쪽에서 당겨옴(Pull) |
-| **4** | **물리 분리 저장소 / 로컬 보안구역** (`storage_safe_zone`) | 전용 NAS 없이 단일 디스크만 사용 중이거나 로컬 보안구역 스냅샷이 미생성·미검증 상태 | 여유 디스크에 읽기 전용(`0444/0555`) SHA-256 보안구역 즉시 생성 또는 무결성 재검증 |
-| **5** | **사내 NAS 약한 관리자 비밀번호 차단** (`weak_credentials`) | `admin / 1234`처럼 뚫리기 쉬운 비밀번호가 열려 있어 도면·회계 DB까지 침투 가능한 상태 | NAS 비밀번호 자동 강화 + 재공격 검증 (**주의: 직원 안내 문구 복사 & 1클릭 롤백 지원**) |
-| **6** | **공장 생산설비(OT · Modbus 502) 가드레일** (`ot_guardrail`) | 산업용 PLC 장비 식별 및 패킷 차단 가드레일 상태 진단이 아직 실행되지 않음 | 공장 설비에 공격 패킷을 절대 쏘지 않고(`Passive Only`) 안전 상태만 재확인 |
-| **7** | **위병소 일일 암구호 & 대량 유출 검문소** (`guardhouse_oob`) | 위병소 수하에 걸려 직원의 답변(암구호)을 기다리는 일시정지 작업이 남아 있음 | 오늘의 문어/답어 암구호 쌍을 새 단어로 즉시 교체 (**답어는 지휘통제실 탭에서 입력**) |
-| **8** | **24시간 무관리 백그라운드 순찰 스케줄러** (`patrol_scheduler`) | 밤사이 잠복 수색·출구 세관·자정 암구호 교체를 담당하는 자동 순찰이 아직 1회도 안 돎 | 예약된 야간 잠복 수색 · 출구 세관 점검 · 암구호 날짜 체크를 지금 즉시 1회 실행 |
-| **9** | **재부팅 잠복 말뚝(Persistence) 청결 상태** (`persistence_baseline`) | 기준선 미등록 또는 어제까지 없던 새 `cron`·자동실행·원격계정 말뚝이 새로 심어짐 | 깨끗한 기준선 최초 등록, 또는 탐지된 모의 잠복 말뚝을 안전 제거 후 기준선 복구 |
-| **10** | **외부 통신 출구 세관 & C2 비콘 감시** (`egress_posture`) | 사내 허용 목록에 없는 외부 IP로 파일을 내보내거나 주기적 명령(비콘) 통신 감지됨 | 현재 아웃바운드 소켓과 백업 금고 방화벽(`INPUT=DROP`) 상태를 즉시 정밀 점검 |
+1. Check the **Operations & Readiness Score (`0–100`)** at the top of the page.
+2. If any yellow (**Attention**) or red (**Critical Exposure**) cards appear, click **`[Auto-Fix All Safe Items]`** in the top banner.
+3. Initial auto-configuration — LAN node checks, zero-byte Tier 1 folder classification, first immutable Pull Restic snapshot, persistence baseline registration, and egress inspection — completes cleanly in **~10–20 seconds**.
+4. Confirm the badge shows **`10/10 Healthy`** (`100 / 100`).
+5. Return to **Command Center (Defense Ops)**, click `Reveal Response` on the Guardhouse card, and share today's daily Challenge/Response pair (e.g., `ALPHA / DIAMOND`) **strictly off-host** (factory whiteboard, morning huddle, paper notebook — never inside PC files or shared chats).
 
-![10대 점검 항목 중 5~10번 상세 카드 및 항목별 원클릭 제어 버튼 실행 캡처](images/05-health-items-detail.png)
-*▲ 실제 실행 화면: 5번(약한 비밀번호 발견 → 빨간색 1클릭 비밀번호 자동 강화)과 6~10번(OT 설비·위병소·24시간 순찰·잠복 말뚝·출구 세관 정상 가동)*
+![Health & Per-Item Control Center score banner and Items 1 to 4](images/en/04-health-control-center.png)
+*Live UI capture: Operations & Readiness Score banner (`90 / 100`), `[Auto-Fix All Safe Items]`, and isolated per-item controls for Items 1–4.*
 
 ---
 
-## 3. 자주 눌리는 제어 시나리오별 안내
+## 2. 10-Point Real-Time Checklist & Isolated 1-Click Controls
 
-### Q1. "5번(약한 비밀번호)"을 자동 강화했더니 기존 ERP나 복합기가 NAS 접속이 안 됩니다!
-- **해결 방법**: 당황하실 필요 없습니다. `지휘통제실` 탭 상단의 **"보안 조치 완료 & 직원 안내"** 박스에 있는 **`[변경 전 비밀번호로 즉시 되돌리기 (1클릭 롤백)]`** 버튼을 누르면 1초 만에 원래 비밀번호(`1234`)로 복원됩니다.
-- 이후 `[복사용 직원 안내 문구]` 버튼을 눌러 사내 단톡방/공지로 새 비밀번호를 먼저 안내하신 뒤 다시 강화하시면 업무 중단이 0초입니다.
+Every card in **`Health & Per-Item Control Center`** explains **"Why does this matter?"** in plain English and exposes a single-purpose control button that runs *only* that check or safe remediation without disturbing other layers:
 
-### Q2. "7번(위병소 암구호 대기)" 노란 딱지가 떴습니다.
-- 정당한 직원이 급하게 도면 수십 개를 옮기거나 스크립트로 정리하다가 **위병소 검문(1단계 동결 `SIGSTOP`)** 에 걸린 상태일 수 있습니다.
-- `지휘통제실` 탭의 **"위병소 수하 검문소"** 카드에서 요청된 작업을 확인하신 뒤:
-  - 직원 본인이 맞다면: 아침에 공유한 **오늘의 답어**를 입력해 3초 만에 작업을 재개합니다.
-  - 누구인지 모르는 의심 행위라면: **오답 3회(또는 2단계 격멸 버튼)** 로 즉시 NAS 공유폴더 SMB 연결을 절단할 수 있습니다.
+| # | Check Item (`check_id`) | What Yellow / Red Means | What the 1-Click Control Button Does |
+| :---: | :--- | :--- | :--- |
+| **1** | **Isolated Network & Protection Nodes** (`sandbox_infra`) | One or more of the 4 nodes (`NAS`, `PC`, `Mock OT PLC`, `Immutable Pull Vault`) is stopped or unreachable | Re-scans Docker node health and verifies Vault `INPUT=DROP` isolation |
+| **2** | **Command Center Auto-Profiling & Tier 1 Protection** (`command_center_profile`) | Zero-byte folder metadata scan and adaptive defense profile have not completed yet | Runs fresh zero-byte metadata profiling and assigns Tier 1 protection without touching file contents |
+| **3** | **Immutable Pull-Only Restic Bunker** (`vault_pull_backup`) | 0 snapshots stored or inbound block is unverified | Pulls a fresh Restic snapshot from NAS/PCs using read-only `vault_ro` credentials |
+| **4** | **Physically Isolated Storage / Local Safe-Zone** (`storage_safe_zone`) | No dedicated Pull NAS (`SIMULATE_NO_NAS=true` / single disk) or Local Safe-Zone snapshot unverified | Provisions read-only (`0444/0555`) SHA-256 Local Safe-Zone snapshot or verifies 100% manifest integrity |
+| **5** | **Shared NAS Weak Admin Password Block** (`weak_credentials`) | Weak default SMB password (e.g., `admin/1234`) leaves Tier 1 blueprints/ERP exposed to lateral agents | Hardens NAS password safely, proves Red-Team re-attack fails, provides copyable staff notice & **1-click rollback** |
+| **6** | **Industrial OT / PLC (`Modbus 502`) Guardrail** (`ot_guardrail`) | Industrial PLC passive guardrail has not been verified yet | Re-verifies code-level active-packet blocking against OT ports (**100% Passive Only**) |
+| **7** | **Out-of-Band Daily Passphrase & Exfil Gate** (`guardhouse_oob`) | A suspicious Tier 1 operation is frozen (`SIGSTOP`) awaiting passphrase confirmation on the Command Center tab | Immediately rotates today's Challenge/Response passphrase pair |
+| **8** | **24/7 Autonomous Background Patrol Scheduler** (`patrol_scheduler`) | Automated persistence sweep / egress customs patrol has not completed a cycle yet | Runs an immediate persistence sweep, outbound socket check, and midnight rotation check |
+| **9** | **Reboot Persistence Anchor Integrity** (`persistence_baseline`) | Baseline missing or unauthorized `cron`, `profile.d`, SSH key, or `UID 0` implant detected | Registers clean baseline hashes or safely removes detected sandbox persistence implants in 1 click |
+| **10** | **Egress Allowlist & C2 Beacon Inspection** (`egress_posture`) | Non-allowlisted outbound IP or periodic C2 beacon signature (`CV`) detected on workstation sockets | Inspects live outbound sockets on `victim-pc` and confirms Pull Bunker `INPUT=DROP` posture |
 
-![위병소 암구호 확인 및 Counter-AI 방첩 제어판 실행 캡처](images/02-guardhouse-and-counter-ai.png)
-*▲ 실제 실행 화면: `사장님 답어 보기`를 눌러 오늘의 문어(`태극`)와 답어(`금강산`)를 확인하는 모습 및 24시간 자율 순찰 상태*
-
-### Q3. 빨간 경고 테스트(훈련)를 직접 해보고 정상으로 되돌리고 싶습니다.
-- `지휘통제실` 탭의 1클릭 제어바에서 **`4. 랜섬웨어 차단 훈련`** 또는 **`5. AI 스파이 함정(Read-Honeytoken) 훈련`** 버튼을 누르면 격리 샌드박스 내부에서만 모의 공격·자동 동결·즉시 복구 훈련이 진행됩니다.
-- 훈련 뒤 `설치·운영 상태 점검` 탭에 경고(예: 의심 말뚝 탐지 등)가 남아 있다면 해당 항목의 1클릭 버튼(**`[잠복 말뚝 1클릭 안전 제거]`** 등)을 눌러 다시 100점으로 복귀시킬 수 있습니다.
-
-![원클릭 면역 제어판과 대표님용 3줄 한국어 보안 리포트 실행 캡처](images/03-control-panel-and-reports.png)
-*▲ 실제 실행 화면: 1클릭 샌드박스 훈련 버튼과 자동 번역된 3줄 한국어 보고서 카드*
+![Health & Per-Item Control Center detailed cards Items 5 to 10](images/en/05-health-items-detail.png)
+*Live UI capture: Item 5 critical weak-credential exposure (`1-Click Harden Password`) alongside healthy Items 6–10.*
 
 ---
 
-## 4. 권장 일일·주간·월간 운영 루틴 (하루 1분)
+## 3. Common Real-World Operational Scenarios
 
-- **매일 출근 직후 (30초)**:
-  - `지휘통제실` 탭에서 오늘 자정 자동 교체된 **문어/답어** 확인 → 현장 화이트보드/아침 조회로만 공유 (PC 내 저장 금지).
-  - 상단 배너가 초록색(또는 `설치·운영 상태 점검` 탭 `10/10 정상`)인지 눈으로 한 번 확인.
-- **매주 금요일 퇴근 전 (1분)**:
-  - `설치·운영 상태 점검` 탭에서 **3번(불변 Pull 백업)** 스냅샷 건수가 늘어났는지 확인.
-  - NAS가 없는 사무실이라면 [STORAGE_GUIDE.md](STORAGE_GUIDE.md) 안내에 따라 USB 외장하드 교대 보관 실행.
-- **매월 1일 (3분)**:
-  - **5번(모의해킹 재검증)** 버튼 또는 `랜섬웨어 막기 훈련` 1회 실행으로 차단 스위치와 복구 기능이 살아 있는지 모의 훈련(자가 진단).
+### Q1. "I clicked `1-Click Harden Password` (Item 5) and now an older ERP app or office printer cannot log into the NAS!"
+- **Instant Recovery**: Go to the **Command Center** tab and click **`[Rollback to Previous Password (1-Click)]`** inside the blue Remediation & Staff Notice banner. Original credentials (`admin/1234`) restore in ~1 second.
+- **Smooth Rollout**: Click **`Copy Staff Notice`** to share the new credential template with staff and configure printers/ERP shortcuts before re-enabling hardening — **0 seconds of unscheduled downtime**.
+
+### Q2. "Item 7 shows a yellow `Pending Hold(s)` alert from the Guardhouse checkpoint."
+- A legitimate staff member may have opened dozens of Tier 1 CAD files rapidly or triggered a script mismatch, putting that process in a reversible **Stage 1 OS Freeze (`SIGSTOP`)**.
+- Check the **Guardhouse Challenge-Response** banner on the **Command Center** tab:
+  - **If legitimate employee work**: Enter today's off-host Response word (`DIAMOND`) -> process unfreezes (`SIGCONT`) in under 3 seconds.
+  - **If unrecognized / rogue agent**: Deliberately fail 3 attempts or click Emergency Cutoff -> immediate **Stage 2 Kill Switch + NAS SMB termination**.
+
+![Guardhouse daily passphrase checkpoint and Counter-AI active defense room](images/en/02-guardhouse-and-counter-ai.png)
+*Live UI capture: Revealing today's Out-of-Band passphrase (`ALPHA / DIAMOND`) alongside Counter-AI traps and 24/7 Autonomous Patrol status.*
+
+### Q3. "I ran a red drill (e.g., Persistence Drift or Ransomware Drill) — how do I reset back to `10/10 Healthy` (`100 / 100`)?"
+- All drills inside the **One-Click Immune Control Panel** (`4. Ransomware Freeze/Recover Drill`, `5. Read-Honeytoken AI Trap Drill`, `5-2. Bulk Silent Exfil Drill`, and Counter-AI buttons) operate strictly inside the isolated Docker sandbox.
+- Any lingering drill finding (such as a simulated persistence implant in Item 9) includes a dedicated remediation button (**`[1-Click Remove Implant]`** / **`[Auto-Fix All Safe Items]`**) in the Health tab to cleanly restore **100 / 100**.
+
+![One-Click Immune Control Panel and 3-line executive security reports](images/en/03-control-panel-and-reports.png)
+*Live UI capture: Safe sandbox drill controls paired with Module 4's non-expert 3-line summary reports.*
 
 ---
 
-## 5. 문제 해결 (Troubleshooting FAQ)
+## 4. Recommended Daily, Weekly & Monthly Cadence (~1 Minute/Day)
 
-| 증상 | 원인 | 해결 방법 |
+- **Every Morning (30 seconds)**:
+  - Glance at `Command Center`: share the midnight-rotated daily passphrase off-host (whiteboard/briefing; never store on PCs).
+  - Verify top tab badge reads **`10/10 Healthy`** (or inspect any flagged Alert).
+- **Every Friday Before Closing (1 minute)**:
+  - Confirm Item 3 (`Immutable Pull-Only Restic Bunker`) snapshot count incremented automatically.
+  - If running without a dedicated NAS, rotate your offline USB drive following [STORAGE_GUIDE.md](STORAGE_GUIDE.md).
+- **1st of Every Month (3 minutes)**:
+  - Run **`3. LAN Red/Blue Self-Check`** and **`4. Ransomware Freeze/Recover Drill`** in the sandboxed Control Panel to verify automatic containment, Copy-on-Write recovery, and Guardhouse gates remain 100% operational.
+
+---
+
+## 5. Troubleshooting FAQ
+
+| Symptom | Root Cause | Fix |
 | :--- | :--- | :--- |
-| `./scripts/quickstart.sh` 실행 시 Docker 오류 발생 | Docker Desktop / Docker Engine이 켜져 있지 않음 | Windows/macOS는 Docker Desktop 실행 후 재시도, Ubuntu는 `sudo systemctl start docker` |
-| `http://127.0.0.1:8000` 접속이 안 됨 | 8000번 포트를 다른 프로그램이 사용 중이거나 서버 미기동 | `lsof -i :8000` 확인 후 충돌 프로세스 종료, 또는 `uvicorn api:app --port 8001`로 포트 변경 |
-| 대시보드 화면이 예전 버전처럼 보임 | React 정적 빌드(`dashboard/dist`)가 최신화되지 않음 | `cd dashboard && npm run build` 실행 후 브라우저 새로고침(`Ctrl+Shift+R`) |
-| 1번 컨테이너 상태가 `일부 중단`으로 표시됨 | `docker compose up -d`로 샌드박스 4개 중 일부만 올라옴 | `docker compose -f sandbox/docker-compose.yml up -d` 실행 후 `[상태 재스캔]` 클릭 |
+| `scripts/quickstart.sh` reports Docker error | Docker Desktop / Docker Engine daemon is stopped | Start Docker Desktop (Windows/macOS) or run `sudo systemctl start docker` (Linux), then retry |
+| Browser cannot connect to `http://127.0.0.1:8000` | Port `8000` occupied or uvicorn not started | Check with `lsof -i :8000` or restart on an alternate port (e.g., `--port 8001`) |
+| UI changes missing after `git pull` | Stale static bundle in `dashboard/dist` | Run `cd dashboard && npm run build`, then hard-reload (`Ctrl+Shift+R`) |
+| Item 1 shows `Partial Down` | One of the 4 sandbox nodes stopped | Run `docker compose -f sandbox/docker-compose.yml up -d` and click **`Re-Check Containers`** |

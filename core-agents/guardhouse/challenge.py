@@ -28,6 +28,16 @@ MILITARY_CHALLENGE_POOL: List[Tuple[str, str]] = [
     ("단결", "태백산"),
 ]
 
+MILITARY_CHALLENGE_POOL_EN: List[Tuple[str, str]] = [
+    ("VANGUARD", "GRANITE"),
+    ("SENTINEL", "SUMMIT"),
+    ("BASTION", "HARBOR"),
+    ("CITADEL", "RIVER"),
+    ("ALPHA", "DIAMOND"),
+    ("VICTORY", "HORIZON"),
+    ("UNITY", "RIDGELINE"),
+]
+
 
 class GuardhouseManager:
     """Manages daily challenge-response (문어/답어) and pending checkpoints."""
@@ -40,10 +50,14 @@ class GuardhouseManager:
             self._pool_index = initial_index % len(MILITARY_CHALLENGE_POOL)
 
         challenge_word, response_word = MILITARY_CHALLENGE_POOL[self._pool_index]
+        challenge_word_en, response_word_en = MILITARY_CHALLENGE_POOL_EN[self._pool_index]
         self._challenge_word: str = challenge_word
         self._response_word_hq_only: str = response_word
+        self._challenge_word_en: str = challenge_word_en
+        self._response_word_en_hq_only: str = response_word_en
         self._salt: str = secrets.token_hex(8)
         self._response_hash: str = self._hash_response(response_word, self._salt)
+        self._response_hash_en: str = self._hash_response(response_word_en, self._salt)
         self._date_key: str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         self._challenges: Dict[str, GuardhouseChallenge] = {}
         self._challenge_order: List[str] = []
@@ -53,8 +67,18 @@ class GuardhouseManager:
         normalized = answer.strip().lower()
         return hashlib.sha256(f"{salt}:{normalized}".encode("utf-8")).hexdigest()
 
-    def get_commander_brief(self) -> Dict[str, str]:
+    def get_commander_brief(self, lang: str = "ko") -> Dict[str, str]:
         """Return today's challenge/response pair strictly for the HQ commander UI."""
+        if str(lang).lower().startswith("en"):
+            return {
+                "date_key": self._date_key,
+                "challenge_word": self._challenge_word_en,
+                "response_word": self._response_word_en_hq_only,
+                "rule_ko": (
+                    "When challenged at the Guardhouse, entering today's response word resumes work "
+                    "in 3 seconds; 3 wrong guesses lock out the intruder and cut NAS SMB immediately."
+                ),
+            }
         return {
             "date_key": self._date_key,
             "challenge_word": self._challenge_word,
@@ -74,14 +98,22 @@ class GuardhouseManager:
         if custom_challenge and custom_response:
             self._challenge_word = custom_challenge.strip()
             self._response_word_hq_only = custom_response.strip()
+            self._challenge_word_en = self._challenge_word
+            self._response_word_en_hq_only = self._response_word_hq_only
         else:
             self._pool_index = (self._pool_index + 1) % len(MILITARY_CHALLENGE_POOL)
             c_word, r_word = MILITARY_CHALLENGE_POOL[self._pool_index]
+            c_word_en, r_word_en = MILITARY_CHALLENGE_POOL_EN[self._pool_index]
             self._challenge_word = c_word
             self._response_word_hq_only = r_word
+            self._challenge_word_en = c_word_en
+            self._response_word_en_hq_only = r_word_en
 
         self._salt = secrets.token_hex(8)
         self._response_hash = self._hash_response(self._response_word_hq_only, self._salt)
+        self._response_hash_en = self._hash_response(
+            self._response_word_en_hq_only, self._salt
+        )
         self._date_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         return self.get_commander_brief()
 
@@ -141,7 +173,9 @@ class GuardhouseManager:
             return existing, False, False
 
         candidate_hash = self._hash_response(answer, self._salt)
-        if hmac.compare_digest(candidate_hash, self._response_hash):
+        matched_ko = hmac.compare_digest(candidate_hash, self._response_hash)
+        matched_en = hmac.compare_digest(candidate_hash, self._response_hash_en)
+        if matched_ko or matched_en:
             updated = existing.model_copy(update={"status": "passed"})
             self._challenges[challenge_id] = updated
             return updated, True, False

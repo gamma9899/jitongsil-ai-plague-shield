@@ -1032,5 +1032,134 @@ def test_health_dashboard_evaluates_all_10_checks_and_scores(tmp_path: Path) -> 
     assert healthy.error_count == 0
 
 
+def test_bilingual_en_localization_and_guardhouse_en_passphrase(tmp_path: Path) -> None:
+    """Verify Guardhouse EN passphrase verification and complete EN API localization."""
+    import re
+    from guardhouse import GuardhouseManager
+    from health_center import build_health_dashboard
+    from i18n import localize_status_payload
+    from shared.schemas import CompanyAdaptiveProfile, PersistenceDriftReport
+    from storage_advisor import diagnose_storage_environment
+    from translator import translate_pentest_finding
+
+    gh = GuardhouseManager(initial_index=4)  # ("태극", "금강산") / ("ALPHA", "DIAMOND")
+    ko_brief = gh.get_commander_brief(lang="ko")
+    en_brief = gh.get_commander_brief(lang="en")
+    assert ko_brief["challenge_word"] == "태극"
+    assert en_brief["challenge_word"] == "ALPHA"
+    assert en_brief["response_word"] == "DIAMOND"
+
+    ch = gh.issue_challenge(
+        event_id="evt-en-test",
+        host="victim-pc",
+        target_path="/01_납품도면_최종",
+        reason_ko="Test challenge",
+    )
+    updated, passed, locked = gh.verify_answer(ch.challenge_id, "diamond")
+    assert passed is True and locked is False and updated.status == "passed"
+
+    finding = PentestFinding(
+        target_asset_ip="172.28.0.10",
+        target_hostname="victim-nas",
+        target_asset_type=AssetType.NAS,
+        check_mode=CheckMode.NON_DESTRUCTIVE_TEMPLATE,
+        template_id="tpl-smb-weak-creds",
+        title="NAS 파일서버 약한 관리자 비밀번호(admin/1234) 노출",
+        severity=SeverityLevel.CRITICAL,
+        reaches_tier1=True,
+        tier1_paths_exposed=["/01_납품도면_최종"],
+        remediation_script_id="blue-rotate-nas-admin-password",
+    )
+    rpt, _ = translate_pentest_finding(finding, llm_factory=LLMFactory(LLMConfig(mock_mode=True)))
+    diag = diagnose_storage_environment(
+        has_dedicated_pull_vault=False,
+        vault_inbound_drop=False,
+        source_path=tmp_path,
+        safe_zone_root=tmp_path / "sz",
+        tier1_bytes=1024,
+        workstation_count=3,
+        simulate_no_nas=True,
+        min_headroom_bytes=1024,
+    )
+    health = build_health_dashboard(
+        sandbox_containers=[{"name": f"c{i}", "status": "Up 2m", "role": "n"} for i in range(4)],
+        bootstrap_completed=True,
+        adaptive_profile=CompanyAdaptiveProfile(
+            inferred_industry="정밀금형·CAD 제조 공장 (OT 설비 혼재)",
+            inferred_core_assets=".dwg",
+            detected_critical_extensions=[".dwg", ".xlsx"],
+            summary_ko="지휘통제실 요약",
+        ),
+        tiers=[],
+        assets=[],
+        vault_snapshot_count=1,
+        findings=[finding],
+        active_challenges=[],
+        patrol_status={"enabled": True, "running": True, "persistence_runs": 1, "egress_runs": 1},
+        persistence_report=PersistenceDriftReport(
+            host="victim-pc",
+            baseline_count=6,
+            current_count=6,
+            clean=True,
+            summary_ko="victim-pc 잠복 말뚝 점검 완료: 기준선 6개 모두 정상 (변경 없음)",
+        ),
+        egress_observations=[],
+        storage_diagnosis=diag,
+    )
+
+    payload = {
+        "shield_status": "warning",
+        "shield_headline_ko": "경고",
+        "guardhouse_out_of_band_warning_ko": "공유 금지",
+        "guardhouse_brief": ko_brief,
+        "adaptive_profile": {
+            "inferred_industry": "정밀금형·CAD 제조 공장 (OT 설비 혼재)",
+            "inferred_core_assets": "도면",
+            "detected_critical_extensions": [".dwg"],
+            "ot_assets_detected": ["mock-ot-plc (172.28.0.30)"],
+            "summary_ko": "요약",
+            "tailored_scenarios": [
+                {
+                    "scenario_id": "scn-1",
+                    "name_ko": "OT 보호",
+                    "target_ip": "172.28.0.30",
+                    "target_hostname": "mock-ot-plc",
+                    "check_mode": "passive_check",
+                    "template_id": "tpl-ot-passive-guardrail",
+                    "target_tier1_paths": [],
+                    "rationale_ko": "패시브 확인",
+                }
+            ],
+        },
+        "reports": [rpt.model_dump(mode="json")],
+        "tiers": [],
+        "persistence_report": health.model_dump(mode="json") and {
+            "summary_ko": "victim-pc 잠복 말뚝 점검 완료: 기준선 6개 모두 정상 (변경 없음)"
+        },
+        "egress_observations": [],
+        "patrol_scheduler": {"recent_log": ["[2026-12-13] 출구 세관 순찰: 정상"]},
+        "active_challenges": [],
+        "storage_diagnosis": diag.model_dump(mode="json"),
+        "health_dashboard": health.model_dump(mode="json"),
+    }
+
+    en_payload = localize_status_payload(payload, "en", guardhouse_mgr=gh)
+    assert en_payload["lang"] == "en"
+    assert not re.search(r"[가-힣]", en_payload["shield_headline_ko"])
+    assert not re.search(r"[가-힣]", en_payload["guardhouse_out_of_band_warning_ko"])
+    assert not re.search(r"[가-힣]", en_payload["guardhouse_brief"]["challenge_word"])
+    assert not re.search(r"[가-힣]", en_payload["adaptive_profile"]["summary_ko"])
+    assert not re.search(r"[가-힣]", en_payload["reports"][0]["headline"])
+    assert len(en_payload["health_dashboard"]["items"]) == 10
+    for item in en_payload["health_dashboard"]["items"]:
+        for key in ("category_ko", "title_ko", "status_label_ko", "summary_ko", "why_important_ko", "fix_button_label_ko", "fix_description_ko"):
+            assert not re.search(r"[가-힣]", item[key]), f"Hangul found in {key}: {item[key]}"
+    assert not re.search(r"[가-힣]", en_payload["storage_diagnosis"]["headline_ko"])
+    for rec in en_payload["storage_diagnosis"]["recommendations"]:
+        assert not re.search(r"[가-힣]", rec["title_ko"])
+        assert not re.search(r"[가-힣]", rec["budget_label_ko"])
+
+
+
 
 

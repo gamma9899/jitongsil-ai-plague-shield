@@ -1,71 +1,72 @@
-# 💾 NAS 없는 환경 대안 보안구역 & 저장소 진단·구매 가이드 (`STORAGE_GUIDE`)
+# 💾 NAS-less Safe-Zone & Budget Storage Hardware Guide (`STORAGE_GUIDE`)
 
-> **핵심 질문**: *"우리 회사는 별도 NAS나 백업 서버가 없고 컴퓨터 1~2대뿐인데, 랜섬웨어 방어 효과가 떨어지지 않나요?"*  
-> **정직한 답변**: NAS가 없더라도 지금 쓰고 계신 PC/서버의 **남는 빈 디스크 공간**에 OS 권한 격리(`0700`) + 읽기 전용 봉인(`0444/0555`) + SHA-256 위변조 검증을 적용한 **로컬 불변 보안구역(`Local Safe-Zone`)** 을 1클릭으로 즉시 구축해 일반 악성코드·랜섬웨어 암호화 시도를 강력하게 막을 수 있습니다.  
-> 동시에 시스템이 **디스크 여유 공간 부족이나 단일 디스크 고장 위험을 자동 진단해 꼭 필요한 경우에만 구매 권장 알림과 구매 후 설치 순서**를 띄워드립니다.
+🇺🇸 **English** | 🇰🇷 [한국어](STORAGE_GUIDE.ko.md) | [🏠 README](../README.md)
 
----
-
-## 1. 환경별 방어 수준 솔직 비교
-
-| 저장 방식 | 초기 추가 비용 | 랜섬웨어 암호화/삭제 방어 | PC 고장·화재·최상위 관리자(root) 탈취 방어 | 추천 대상 |
-| :--- | :--- | :--- | :--- | :--- |
-| **A. 로컬 불변 보안구역 (`Local Safe-Zone`)** | **0원** (기존 디스크 여유 공간 활용) | **강함** (`0700` 폴더 격리 + `0444/0555` 쓰기 금지 봉인 + SHA-256 변조 탐지) | **한계 있음** (원본과 같은 물리 SSD/HDD 고장 시 동시 손실 가능) | NAS 구매 전 **즉시 방어선 구축이 필요한 1~3인 사무실** |
-| **B. 로컬 보안구역 + USB 외장하드 2대 주간 교대** | **10만 원 이하** (또는 클라우드 Object Lock) | **매우 강함** | **매우 강함** (케이블을 뽑아 서랍에 둔 하드는 물리적으로 해킹 불가) | 예산이 빠듯하지만 물리 분리 백업이 꼭 필요한 소기업 |
-| **C. Intel N100 미니PC(또는 NAS) 전용 Pull 벙커** | **25~35만 원대** | **최상** (`INPUT=DROP` 방화벽 + `vault_ro` 읽기 전용 Pull) | **최상** (직원 PC·사내 NAS가 전부 감염돼도 벙커 스냅샷 100% 생존) | PC 3대 이상 · 도면/회계/생산 데이터를 무관리 24시간 보호해야 하는 공장·기업 |
+> **Key Question**: *"Our small office only has 1 or 2 PCs and no dedicated NAS or backup server. Does ransomware protection break down for us?"*  
+> **Honest Answer**: No. Even with zero extra hardware, SME Immune System immediately provisions a **Local Immutable Safe-Zone Vault** on existing spare disk headroom using OS directory isolation (`0700`) + read-only sealing (`0444/0555`) + cryptographic **SHA-256 verification** to block standard malware/ransomware encryption.  
+> At the same time, the advisor runs an honest physical-disk diagnostic (`st_dev` collision, workstation count, free headroom) and triggers a clear **Hardware Purchase Advisory** with step-by-step post-purchase setup *only* when physical separation genuinely improves survivability.
 
 ---
 
-## 2. 로컬 불변 보안구역 (`Local Safe-Zone`) 작동 원리 (`core-agents/storage_advisor/`)
+## 1. Honest Protection Comparison Matrix
 
-전용 NAS나 백업 서버가 없을 때도 보안 수준 공백을 없애기 위해 아래 3단계 물리·OS 방어를 적용합니다.
-
-1. **권한 격리 (`chmod 0700`)**: 백업 금고 루트와 스냅샷 상위 폴더를 관리자 소유자 외 일반 계정·게스트 프로세스가 들여다볼 수 없도록 잠급니다.
-2. **읽기 전용 봉인 (`chmod 0444` 파일 / `chmod 0555` 디렉토리)**: 스냅샷 생성이 끝나는 즉시 모든 파일과 폴더의 **쓰기(Write) 권한을 제거**합니다. 일반 문서 편집기·사용자 스크립트·사용자 권한 랜섬웨어가 암호화나 덮어쓰기를 시도하면 OS 커널이 `PermissionError`로 즉시 거부합니다.
-3. **SHA-256 매니페스트 무결성 봉인 (`manifest.json`)**: 파일마다 개별 SHA-256 해시를 기록하고, 전체 목록의 마스터 체크섬까지 생성해 둡니다. 대시보드의 **`[보안구역 SHA-256 무결성 검증]`** 버튼(또는 상태 점검 4번 항목)을 누르면 1바이트 변조나 파일 삭제도 즉시 적발합니다.
-
-> **참고 (샌드박스 미리보기)**: 현재 Docker 데모 환경에서는 기본적으로 전용 Pull 벙커(`sme-backup-vault`)가 켜져 있습니다. 대시보드 `[설치·운영 상태 점검]` 탭 → 저장소 섹션 우측의 **`[NAS 없는 소규모 사무실 환경 미리보기]`** 스위치(또는 `.env`의 `SIMULATE_NO_NAS=true`)를 켜시면(ON), NAS가 없는 일반 사무실 환경에서 구매 권장 알림과 로컬 불변 보안구역 생성·SHA-256 검증 흐름을 그대로 확인할 수 있습니다.
-
-![NAS 없는 소규모 사무실 로컬 불변 보안구역 및 물리 분리 저장소 권장 알림 실행 캡처](images/06-nasless-safe-zone-advisor.png)
-*▲ 실제 실행 화면: NAS 없는 환경에서 자동 구매 권장 알림 배너와 함께 로컬 불변 보안구역(스냅샷 1건·파일 25개·0444/0555 봉인·SHA-256 100% 일치)이 가동 중인 상태*
+| Backup Storage Architecture | Upfront Hardware Cost | Stops User-Level Ransomware / Tampering | Survives Disk Failure, Fire, or Full Host `root` Compromise | Best Suited For |
+| :--- | :---: | :--- | :--- | :--- |
+| **A. Local Immutable Safe-Zone** (`Existing Disk`) | **\$0** (uses spare SSD/HDD space) | **Strong** (`0700` dir lock + `0444/0555` write stripping + SHA-256 tamper checks) | **Limited** (source & vault share the same physical SSD/HDD) | 1–3 person offices needing immediate defense before buying hardware |
+| **B. Local Safe-Zone + 2 Rotating Offline USB Drives** *(or Cloud Object Lock)* | **Under \$80** *(or \$5–\$10/mo)* | **Very Strong** | **Very Strong** (unplugged offline drives or WORM cloud buckets cannot be encrypted remotely) | Budget-conscious offices wanting true physical air-gapping |
+| **C. Low-Power Intel N100 Mini-PC / 2-Bay NAS Pull Bunker** | **\$200–\$280** | **Maximum** (`INPUT=DROP` firewall drops all inbound probes + `vault_ro` Pull) | **Maximum** (even if every PC & NAS gets wiped, off-path bunker snapshots survive 100%) | Workshops, factories, and 3+ PC offices storing irreplaceable blueprints/ERP DBs |
 
 ---
 
-## 3. 시스템이 "저장소 추가/구매 권장" 알림을 띄우는 4가지 정확한 기준
+## 2. How the Local Immutable Safe-Zone Works (`core-agents/storage_advisor/`)
 
-모듈(`diagnose_storage_environment`)은 과장 광고를 하지 않고, 실제로 위험 신호가 감지된 경우에만 **구매 권장 알림(`purchase_alert_required`)** 을 띄웁니다.
+When no dedicated Pull NAS is present, the Safe-Zone engine stacks three OS & cryptographic barriers:
 
-1. **전용 Pull 백업 벙커가 없거나 인바운드 차단(`INPUT=DROP`)이 꺼져 있음**: 사내망에서 백업 저장소로 직접 접속할 수 있는 상태.
-2. **원본 업무 폴더와 백업 경로가 같은 물리 디스크(`st_dev`)에 있음**: 소프트웨어 해킹은 막아도 디스크 배드섹터·전원 사고·화재 시 원본과 백업이 함께 손실되는 상태.
-3. **남은 디스크 여유 공간이 Tier 1 핵심 데이터 크기의 3배(또는 최소 512MB) 미만**: 이전 시점 스냅샷을 안전하게 누적 보관할 공간이 부족한 상태.
-4. **식별된 사내 업무용 PC가 3대 이상**: PC 여러 대의 도면·회계 파일을 1대 PC 안에 몰아 백업하기보다 중앙 Pull 벙커로 흩어진 자산을 자동으로 끌어오는 편이 안전한 상태.
+1. **Ownership & Path Isolation (`chmod 0700`)**: Locks the vault root (`sandbox/local_safe_zone` in sandbox mode) so guest accounts and unprivileged background processes cannot browse snapshot structures.
+2. **Read-Only Kernel Seal (`chmod 0444` files / `chmod 0555` directories)**: Immediately after copying Tier 1 files, write permissions are stripped across every file and directory. If user-level ransomware, scripts, or editors attempt to modify or encrypt them, the OS kernel throws `PermissionError`.
+3. **SHA-256 Tamper Manifest (`manifest.json`)**: Computes per-file SHA-256 digests and an aggregate manifest checksum. Clicking **`Verify SHA-256 Integrity`** (or Item 4 in the Health tab) detects even a 1-byte modification or missing snapshot file immediately.
+
+> **Live Preview Tip**: The default Docker demo boots with the `sme-backup-vault` Pull Bunker enabled. Turn on **`NAS-less Small Office Preview: ON`** in the `Health & Per-Item Control Center` tab (or set `SIMULATE_NO_NAS=true` in `.env`) to inspect the hardware purchase advisory, create a `0444/0555` Local Safe-Zone snapshot, and verify SHA-256 integrity live.
+
+![NAS-less Small Office Advisor displaying hardware warning banner and active SHA-256 Local Safe-Zone](images/en/06-nasless-safe-zone-advisor.png)
+*Live UI capture: `SIMULATE_NO_NAS=true` mode showing the amber hardware advisory banner alongside a `Sealed & Active` (`0444/0555 Sealed`, `Verified 100%`) Local Immutable Safe-Zone Vault.*
 
 ---
 
-## 4. 예산별 구매 후 설치 순서 (그대로 따라하기)
+## 3. Exact 4 Signals That Trigger the Hardware Purchase Alert
 
-대시보드 하단에는 환경 진단 결과와 함께 아래 3단계 예산별 추천 카드와 번호순 설치 가이드가 표시됩니다.
+[`diagnose_storage_environment`](../core-agents/storage_advisor/advisor.py) never shows upsell spam — it raises `purchase_alert_required = true` strictly when one or more structural risks exist:
 
-![예산별 물리 백업 저장소 구매 및 구매 후 설치 순서 UI 실행 캡처](images/07-storage-hardware-guide.png)
-*▲ 실제 실행 화면: 0원(로컬 불변 보안구역) · 10만 원 이하(USB 2대 교대) · 25~35만 원대(N100 미니PC Pull 벙커) 구매 후 설치 순서 카드*
+1. **No Dedicated Pull Bunker (or `INPUT=DROP` Disabled)**: Backups are directly reachable over the LAN from workstations.
+2. **Single Physical Disk Collision (`st_dev` Match)**: Tier 1 source folders and backup snapshots reside on the same physical SSD/HDD — vulnerable to disk death, power surge, or fire.
+3. **Free Space Below Safety Margin**: Remaining capacity is less than `3x` Tier 1 data size (or under `512 MB`), risking snapshot exhaustion.
+4. **3+ Workstations Detected (`pc_count >= 3`)**: Multiple computers sharing blueprints and databases need a centralized, unattended Pull Bunker rather than per-PC local vaults.
 
-### 옵션 1 — 0원: 지금 당장 기존 디스크 여유 공간으로 시작하기
-1. 브라우저에서 `http://127.0.0.1:8000` 접속 → 상단 **`🩺 설치·운영 상태 점검 & 항목별 제어`** 탭 클릭.
-2. 하단 **저장소 진단** 영역에서 **`[여유 공간에 로컬 불변 보안구역 생성]`** 버튼 클릭.
-3. 스냅샷 수·`0444/0555 봉인됨`·`SHA-256 검증 통과` 배지가 초록색으로 켜지는지 확인.
-4. 최소 월 1회 **`[보안구역 SHA-256 무결성 검증]`** 버튼을 눌러 변조 여부를 재확인.
+---
 
-### 옵션 2 — 10만 원 이하: USB 외장하드 2대 주간 교대 (또는 불변 클라우드)
-> **하드웨어 예시**: 2TB USB 3.0 외장하드 2대 (서로 다른 날짜에 번갈아 꽂아 보관)
-1. 1호 외장하드를 PC에 연결하고 `sandbox/local_safe_zone/snapshots` (또는 Restic 저장소 폴더)를 그대로 복사합니다.
-2. 복사가 끝나면 윈도우/리눅스에서 **"안전하게 하드웨어 제거"** 후 케이블을 뽑아 서랍/금고에 별도 보관합니다.
-3. 다음 주에는 2호 외장하드를 연결해 최신 스냅샷을 복사하고 다시 분리합니다. *(설령 랜섬웨어로 연결 중이던 하드 1대가 손상돼도 나머지 1대는 100% 살아남습니다.)*
-4. 외장하드 교대가 번거롭다면 Cloudflare R2 / Backblaze B2 등 **Object Lock(일정 기간 삭제 금지 잠금)** 이 지원되는 저렴한 클라우드 버킷을 Restic 대상지로 연결할 수 있습니다.
+## 4. Step-by-Step Setup After Purchasing Hardware (Zero Guesswork)
 
-### 옵션 3 — 25~35만 원대 (가장 권장): 저전력 N100 미니PC(또는 보급형 NAS) 전용 Pull 벙커
-> **하드웨어 예시**: Intel N100 미니PC (16GB RAM / 1TB NVMe SSD) + Ubuntu Server LTS (모니터·키보드 상시 연결 불필요, 전기세 월 수천 원 수준)
-1. **장비 배치 & 랜선 연결**: 구매한 N100 미니PC(또는 NAS)를 사내 인터넷 공유기(스위치 허브) 남는 LAN 포트에 꽂고 전원을 켭니다.
-2. **공유기에서 고정 IP 부여**: 공유기 관리자 페이지(예: `192.168.0.1`) → DHCP 고정 할당 메뉴에서 새 장비에 고정 내부 IP(예: `192.168.0.40`)를 지정합니다.
-3. **읽기 전용 계정 준비**: 기존 파일이 있는 PC나 NAS의 공유폴더에 쓰기 권한 없는 **읽기 전용(`vault_ro`)** 계정을 1개 만듭니다.
-4. **벙커 방화벽 잠금 & Pull 백업 기동**: 새 N100 미니PC에 Docker를 설치한 뒤 `backup-vault/` 서비스를 실행하고 인바운드 방화벽을 `INPUT=DROP`으로 잠급니다. *(이제 밖에서 벙커로 들어오는 접속 자체가 0% 불가능해지며, 벙커 스스로 `vault_ro` 계정으로 파일만 당겨옵니다.)*
-5. **대시보드 연동 확인**: 메인 `.env` 파일의 금고 IP만 `192.168.0.40`으로 맞춘 뒤, 대시보드 `[설치·운영 상태 점검]` 탭 상단의 **`[상태 다시 점검]`** 버튼을 누르면 저장소 회복력 점수가 **96/100 (최상: 전용 Pull 벙커)** 로 바뀝니다!
+Scroll to the bottom of `Health & Per-Item Control Center` to view your tailored 3-tier hardware cards and follow-along installation steps:
+
+![Budget-Tiered Backup Hardware and Post-Purchase Setup Guide UI cards](images/en/07-storage-hardware-guide.png)
+*Live UI capture: `$0 (Apply Now)`, `Under $80 (Budget Air-Gap)`, and `$200-$280 (Recommended 24/7 Bunker)` setup cards.*
+
+### Option 1 — \$0 (Apply Now): Start Immediately on Existing Free Disk Space
+1. Open `http://127.0.0.1:8000/?lang=en` -> switch to **`Health & Per-Item Control Center`**.
+2. Click **`Create Local Safe-Zone`** inside the Storage Advisor panel.
+3. Confirm **`0444/0555 Sealed`** and **`Verified 100%`** badges turn emerald green.
+4. Click **`Verify SHA-256 Integrity`** at least monthly (or let 24/7 Patrol inspect automatically).
+
+### Option 2 — Under \$80: Rotating Offline USB 3.0 Drives *(or Immutable Cloud)*
+> **Example Kit**: 2x 2 TB USB 3.0 external drives (kept disconnected when idle)
+1. Plug USB Drive `#1`, copy your sealed Local Safe-Zone `snapshots/` directory (or Restic repo) onto it, and **Safely Eject Hardware** before storing it in a locked drawer.
+2. Next week, rotate with USB Drive `#2`. *(Even if live ransomware wipes an attached drive during backup day, last week's disconnected drive survives 100% intact.)*
+3. Alternatively, target a Restic repository at an S3-compatible bucket with **Object Lock (WORM retention)** enabled (e.g., Backblaze B2 or Cloudflare R2) to block remote deletion mathematically.
+
+### Option 3 — \$200–\$280 (Recommended 24/7 Bunker): Intel N100 Mini-PC or Entry 2-Bay NAS
+> **Example Hardware**: Intel N100 Mini-PC (16 GB RAM / 1 TB NVMe SSD) + Ubuntu Server LTS *(runs headless near your router; draws ~6–10 W)*.
+1. **Connect to Router**: Plug the N100 Mini-PC or NAS directly into an open LAN port on your office router (no monitor/keyboard needed after initial install).
+2. **Assign Static LAN IP**: Reserve a fixed IP (e.g., `192.168.0.40`) inside your router's DHCP reservation table.
+3. **Create Read-Only Share Account (`vault_ro`)**: Configure a strictly read-only SMB user (`vault_ro`) on office file shares so the bunker pulls files without ever writing back.
+4. **Lock Inbound Firewall (`INPUT=DROP`) & Run `backup-vault/`**: Deploy `backup-vault/` on the dedicated box with inbound packets dropped — workstations literally cannot see or attack the bunker on the network.
+5. **Connect to Dashboard**: Set `BACKUP_VAULT_IP=192.168.0.40` in `.env` and click **`Re-Check All Status`** in the Health tab to verify your Storage Resilience score climbs to **96 / 100 (`Optimal: Dedicated Pull Bunker`)**.

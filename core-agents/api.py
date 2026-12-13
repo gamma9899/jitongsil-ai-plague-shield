@@ -43,6 +43,12 @@ from counter_ai import (  # noqa: E402
 )
 from guardhouse import GuardhouseManager  # noqa: E402
 from health_center import build_health_dashboard  # noqa: E402
+from i18n import (  # noqa: E402
+    localize_health_dashboard,
+    localize_status_payload,
+    localize_storage_diagnosis,
+    normalize_lang,
+)
 from llm_factory import LLMFactory  # noqa: E402
 from red_blue_loop import (  # noqa: E402
     apply_blue_remediation,
@@ -544,7 +550,7 @@ def _get_health_dashboard(
 
 
 @app.get("/api/status")
-def get_status() -> Dict[str, Any]:
+def get_status(lang: Optional[str] = None) -> Dict[str, Any]:
     """Return unified vaccine-style shield status, sandbox health, and LLM cost metrics."""
     containers = _get_sandbox_containers()
     snapshots = _get_vault_snapshots()
@@ -558,7 +564,11 @@ def get_status() -> Dict[str, Any]:
         f for f in state.findings if f.reaches_tier1 and not f.verified_fixed
     ]
     shield_status = "warning" if open_critical else "protected"
-    return {
+    default_lang = normalize_lang(os.environ.get("UI_LANG"), default="ko")
+    active_lang = normalize_lang(lang, default=default_lang)
+    payload: Dict[str, Any] = {
+        "lang": active_lang,
+        "default_lang": default_lang,
         "shield_status": shield_status,
         "shield_headline_ko": (
             "사내망에 보안 구멍이 발견되었습니다 — 원클릭으로 즉시 치료하세요"
@@ -582,7 +592,7 @@ def get_status() -> Dict[str, Any]:
         "reports": [r.model_dump(mode="json") for r in state.reports[-10:]],
         "last_remediation_notice": state.last_remediation_notice,
         "smb_quarantine_log": state.smb_quarantine_log[-5:],
-        "guardhouse_brief": state.guardhouse.get_commander_brief(),
+        "guardhouse_brief": state.guardhouse.get_commander_brief(lang=active_lang),
         "guardhouse_out_of_band_warning_ko": (
             "오늘의 암구호(답어)는 직원 PC·공유폴더에 절대 파일로 저장하지 마세요. "
             "공장 칠판·아침 조회·지휘통제실 별도 기기로만 공유하면, PC 관리자 권한이 털려도 해커 AI는 답어를 알 수 없습니다."
@@ -614,6 +624,7 @@ def get_status() -> Dict[str, Any]:
             "fallback_calls": state.llm_factory.stats.fallback_calls,
         },
     }
+    return localize_status_payload(payload, active_lang, guardhouse_mgr=state.guardhouse)
 
 
 @app.post("/api/command-center/bootstrap")
@@ -1605,7 +1616,7 @@ def _apply_single_health_fix(check_id: str) -> tuple[str, Any]:
 
 
 @app.get("/api/health-checks")
-def get_health_checks() -> Dict[str, Any]:
+def get_health_checks(lang: Optional[str] = None) -> Dict[str, Any]:
     """Return real-time 10-item operations health score and per-item 1-click fix controls."""
     containers = _get_sandbox_containers()
     snapshots = _get_vault_snapshots()
@@ -1615,9 +1626,19 @@ def get_health_checks() -> Dict[str, Any]:
         snapshots=snapshots,
         storage_diagnosis=storage_diag,
     )
+    active_lang = normalize_lang(
+        lang, default=normalize_lang(os.environ.get("UI_LANG"), default="ko")
+    )
+    storage_dict = localize_storage_diagnosis(
+        storage_diag.model_dump(mode="json"), active_lang
+    )
+    health_dict = localize_health_dashboard(
+        health_dash.model_dump(mode="json"), storage_dict, active_lang
+    )
     return {
-        **health_dash.model_dump(mode="json"),
-        "storage_diagnosis": storage_diag.model_dump(mode="json"),
+        **health_dict,
+        "lang": active_lang,
+        "storage_diagnosis": storage_dict,
         "simulate_no_nas_mode": state.simulate_no_nas_mode,
     }
 
@@ -1675,10 +1696,15 @@ def fix_single_health_check(check_id: str) -> Dict[str, Any]:
 
 
 @app.get("/api/storage/diagnose")
-def diagnose_storage(simulate_no_nas: Optional[bool] = None) -> Dict[str, Any]:
+def diagnose_storage(
+    simulate_no_nas: Optional[bool] = None, lang: Optional[str] = None
+) -> Dict[str, Any]:
     """Diagnose dedicated Pull vault vs NAS-less Local Safe-Zone & hardware purchase needs."""
     diag = _get_storage_diagnosis(simulate_no_nas=simulate_no_nas)
-    return diag.model_dump(mode="json")
+    active_lang = normalize_lang(
+        lang, default=normalize_lang(os.environ.get("UI_LANG"), default="ko")
+    )
+    return localize_storage_diagnosis(diag.model_dump(mode="json"), active_lang)
 
 
 @app.post("/api/storage/mode")
