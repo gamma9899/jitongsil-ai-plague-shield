@@ -788,4 +788,249 @@ def test_autonomous_patrol_scheduler_nightly_egress_and_midnight_rotation() -> N
     assert sched.get_status()["guardhouse_auto_rotations"] == 1
 
 
+def test_local_safe_zone_provisioning_sealing_and_tamper_detection(tmp_path: Path) -> None:
+    """Verify 0700 + 0444/0555 read-only Safe-Zone provisioning blocks writes and detects SHA-256 tampering."""
+    from storage_advisor import (
+        provision_local_safe_zone,
+        verify_local_safe_zone_integrity,
+    )
+    from storage_advisor.advisor import _unlock_tree_best_effort
+
+    src_dir = tmp_path / "tier1_drawings"
+    src_dir.mkdir(parents=True)
+    (src_dir / "drawing_a.dwg").write_bytes(b"AC1027_BLUEPRINT_DATA")
+    (src_dir / "ledger_b.xlsx").write_bytes(b"PK_ACCOUNTING_SNAPSHOT")
+
+    safe_zone_root = tmp_path / "local_safe_zone"
+    try:
+        status = provision_local_safe_zone([src_dir], safe_zone_root, dry_run=False)
+        assert status.active is True
+        assert status.sealed_read_only is True
+        assert status.integrity_verified is True
+        assert status.snapshot_count == 1
+        assert status.protected_file_count == 2
+        assert status.latest_snapshot_id is not None
+
+        ver_ok = verify_local_safe_zone_integrity(safe_zone_root)
+        assert ver_ok["verified"] is True
+        assert ver_ok["checked_files"] == 2
+        assert ver_ok["mismatches"] == []
+
+        snap_subdir = (
+            safe_zone_root / "snapshots" / status.latest_snapshot_id / "tier1_drawings"
+        )
+        sealed_file = snap_subdir / "drawing_a.dwg"
+        assert (sealed_file.stat().st_mode & 0o222) == 0
+        if os.geteuid() != 0:
+            with pytest.raises(PermissionError):
+                sealed_file.write_bytes(b"RANSOMWARE_OVERWRITE")
+
+        # Simulate privileged/offline tampering and confirm SHA-256 verification catches it
+        snap_subdir.chmod(0o755)
+        sealed_file.chmod(0o644)
+        sealed_file.write_bytes(b"CORRUPTED_BY_TAMPER")
+        ver_bad = verify_local_safe_zone_integrity(safe_zone_root)
+        assert ver_bad["verified"] is False
+        assert any("변조 탐지" in msg for msg in ver_bad["mismatches"])
+    finally:
+        _unlock_tree_best_effort(safe_zone_root)
+
+
+def test_storage_advisor_diagnoses_nasless_and_triggers_purchase_alert(tmp_path: Path) -> None:
+    """Verify storage advisor warns when NAS is missing, flips cleanly after Safe-Zone, and praises Pull bunker."""
+    from storage_advisor import (
+        diagnose_storage_environment,
+        provision_local_safe_zone,
+    )
+    from storage_advisor.advisor import _unlock_tree_best_effort
+
+    src_dir = tmp_path / "tier1_erp"
+    src_dir.mkdir(parents=True)
+    (src_dir / "erp_backup.bak").write_bytes(b"ERP_DATA" * 100)
+    safe_zone_root = tmp_path / "safe_zone"
+
+    try:
+        # 1) NAS-less environment before creating Local Safe-Zone -> hardware_recommended + purchase alert
+        diag_before = diagnose_storage_environment(
+            has_dedicated_pull_vault=True,
+            vault_inbound_drop=True,
+            source_path=src_dir,
+            safe_zone_root=safe_zone_root,
+            tier1_bytes=1024 * 1024,
+            workstation_count=4,
+            simulate_no_nas=True,
+            min_headroom_bytes=1024 * 1024,
+        )
+        assert diag_before.mode == "hardware_recommended"
+        assert diag_before.purchase_alert_required is True
+        assert len(diag_before.recommendations) == 3
+
+        # 2) Provision Local Safe-Zone -> mode becomes local_safe_zone_active with improved score
+        provision_local_safe_zone([src_dir], safe_zone_root, dry_run=False)
+        diag_sz = diagnose_storage_environment(
+            has_dedicated_pull_vault=False,
+            vault_inbound_drop=False,
+            source_path=src_dir,
+            safe_zone_root=safe_zone_root,
+            tier1_bytes=1024 * 1024,
+            workstation_count=4,
+            simulate_no_nas=True,
+            min_headroom_bytes=1024 * 1024,
+        )
+        assert diag_sz.mode == "local_safe_zone_active"
+        assert diag_sz.security_score >= 75
+        assert diag_sz.safe_zone.active is True
+        assert diag_sz.purchase_alert_required is True
+
+        # 3) Dedicated Pull bunker active -> pull_bunker_optimal with zero purchase alert
+        diag_opt = diagnose_storage_environment(
+            has_dedicated_pull_vault=True,
+            vault_inbound_drop=True,
+            source_path=src_dir,
+            safe_zone_root=safe_zone_root,
+            tier1_bytes=1024 * 1024,
+            workstation_count=4,
+            simulate_no_nas=False,
+            min_headroom_bytes=1024 * 1024,
+        )
+        assert diag_opt.mode == "pull_bunker_optimal"
+        assert diag_opt.purchase_alert_required is False
+        assert diag_opt.security_score == 96
+    finally:
+        _unlock_tree_best_effort(safe_zone_root)
+
+
+def test_health_dashboard_evaluates_all_10_checks_and_scores(tmp_path: Path) -> None:
+    """Verify build_health_dashboard returns all 10 items, friendly descriptions, and 100/100 healthy score."""
+    from health_center import build_health_dashboard
+    from shared.schemas import CompanyAdaptiveProfile, PersistenceDriftReport
+    from storage_advisor import diagnose_storage_environment
+
+    safe_zone_root = tmp_path / "empty_safe_zone"
+    nasless_diag = diagnose_storage_environment(
+        has_dedicated_pull_vault=False,
+        vault_inbound_drop=False,
+        source_path=tmp_path,
+        safe_zone_root=safe_zone_root,
+        tier1_bytes=1024,
+        workstation_count=2,
+        simulate_no_nas=True,
+        min_headroom_bytes=1024,
+    )
+    degraded = build_health_dashboard(
+        sandbox_containers=[],
+        bootstrap_completed=False,
+        adaptive_profile=None,
+        tiers=[],
+        assets=[],
+        vault_snapshot_count=0,
+        findings=[],
+        active_challenges=[],
+        patrol_status={"enabled": False, "running": False},
+        persistence_report=None,
+        egress_observations=[],
+        storage_diagnosis=nasless_diag,
+    )
+    assert len(degraded.items) == 10
+    assert degraded.score < 100
+    assert degraded.overall_status == "critical"
+    assert degraded.error_count >= 1
+    assert all(item.why_important_ko and item.fix_button_label_ko for item in degraded.items)
+
+    optimal_diag = diagnose_storage_environment(
+        has_dedicated_pull_vault=True,
+        vault_inbound_drop=True,
+        source_path=tmp_path,
+        safe_zone_root=safe_zone_root,
+        tier1_bytes=1024,
+        workstation_count=2,
+        simulate_no_nas=False,
+        min_headroom_bytes=1024,
+    )
+    healthy = build_health_dashboard(
+        sandbox_containers=[
+            {"name": f"c{i}", "status": "Up 5m (healthy)", "role": "node"} for i in range(4)
+        ],
+        bootstrap_completed=True,
+        adaptive_profile=CompanyAdaptiveProfile(
+            inferred_industry="정밀 부품 제조",
+            inferred_core_assets="CAD 도면 및 ERP 회계 백업",
+            summary_ko="자동 프로파일 완료",
+        ),
+        tiers=[
+            FolderTier(
+                folder_path="/01_납품도면_최종",
+                tier=TierLevel.TIER_1_CRITICAL,
+                business_criticality_score=95,
+                irreplaceability_score=95,
+                lifecycle_signal_score=90,
+                value_density_score=85,
+                reference_centrality_score=90,
+                composite_score=92.0,
+                file_count=5,
+                total_size_bytes=2048,
+                backup_included=True,
+                rationale_ko="최우선 보호 폴더",
+            )
+        ],
+        assets=[
+            AssetNode(
+                ip_address="172.28.0.20",
+                hostname="mock-ot-plc",
+                asset_type=AssetType.OT_PLC,
+                open_ports=[502],
+                is_ot_device=True,
+                passive_only=True,
+            )
+        ],
+        vault_snapshot_count=2,
+        findings=[
+            PentestFinding(
+                target_asset_ip="172.28.0.10",
+                target_hostname="victim-nas",
+                target_asset_type=AssetType.NAS,
+                check_mode=CheckMode.NON_DESTRUCTIVE_TEMPLATE,
+                template_id="tpl-smb-weak-creds",
+                title="Weak SMB fixed",
+                severity=SeverityLevel.INFO,
+                reaches_tier1=False,
+                remediation_applied=True,
+                verified_fixed=True,
+            ),
+            PentestFinding(
+                target_asset_ip="172.28.0.20",
+                target_hostname="mock-ot-plc",
+                target_asset_type=AssetType.OT_PLC,
+                check_mode=CheckMode.PASSIVE_CHECK,
+                template_id="tpl-ot-passive-guardrail",
+                title="OT Protected",
+                severity=SeverityLevel.INFO,
+                ot_guardrail_skipped=True,
+            ),
+        ],
+        active_challenges=[],
+        patrol_status={
+            "enabled": True,
+            "running": True,
+            "persistence_runs": 1,
+            "egress_runs": 1,
+        },
+        persistence_report=PersistenceDriftReport(
+            host="victim-pc",
+            baseline_count=4,
+            current_count=4,
+            clean=True,
+            summary_ko="잠복 말뚝 0건 — 기준선 청결",
+        ),
+        egress_observations=[],
+        storage_diagnosis=optimal_diag,
+    )
+    assert len(healthy.items) == 10
+    assert healthy.score == 100
+    assert healthy.overall_status == "healthy"
+    assert healthy.warning_count == 0
+    assert healthy.error_count == 0
+
+
+
 

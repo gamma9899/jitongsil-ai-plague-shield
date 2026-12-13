@@ -367,6 +367,42 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     stopped_status = client.get("/api/status").json()
     assert stopped_status["patrol_scheduler"]["running"] is False
 
+    # 9. Operations Health Check & Per-Item 1-Click Control + NAS-less Safe-Zone Storage Advisor
+    hc_res = client.get("/api/health-checks")
+    assert hc_res.status_code == 200
+    hc_data = hc_res.json()
+    assert len(hc_data["items"]) == 10
+    assert 0 <= hc_data["score"] <= 100
+    assert "storage_diagnosis" in hc_data
+
+    fix_patrol = client.post("/api/health-checks/patrol_scheduler/fix")
+    assert fix_patrol.status_code == 200
+    fix_patrol_data = fix_patrol.json()
+    assert fix_patrol_data["fixed_check_id"] == "patrol_scheduler"
+    assert len(fix_patrol_data["health_dashboard"]["items"]) == 10
+
+    no_nas_on = client.post("/api/storage/mode", json={"simulate_no_nas": True})
+    assert no_nas_on.status_code == 200
+    no_nas_data = no_nas_on.json()
+    assert no_nas_data["simulate_no_nas"] is True
+    assert no_nas_data["storage_diagnosis"]["purchase_alert_required"] is True
+
+    sz_prov = client.post("/api/storage/provision-safe-zone")
+    assert sz_prov.status_code == 200
+    sz_data = sz_prov.json()
+    assert sz_data["safe_zone"]["active"] is True
+    assert sz_data["safe_zone"]["sealed_read_only"] is True
+    assert sz_data["safe_zone"]["integrity_verified"] is True
+
+    sz_ver = client.post("/api/storage/verify-safe-zone")
+    assert sz_ver.status_code == 200
+    assert sz_ver.json()["verification"]["verified"] is True
+
+    no_nas_off = client.post("/api/storage/mode", json={"simulate_no_nas": False})
+    assert no_nas_off.status_code == 200
+    assert no_nas_off.json()["storage_diagnosis"]["mode"] == "pull_bunker_optimal"
+
+
 
 
 

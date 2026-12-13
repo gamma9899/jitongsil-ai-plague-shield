@@ -512,4 +512,86 @@ class IntentActorProfile(BaseModel):
     steps: List[IntentStep] = Field(default_factory=list)
 
 
+class HardwareRecommendation(BaseModel):
+    """Budget-tiered storage & backup hardware recommendation for SMEs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tier_id: str
+    budget_label_ko: str
+    title_ko: str
+    hardware_spec_ko: str
+    security_level_ko: str
+    setup_steps_ko: List[str] = Field(default_factory=list)
+
+
+class LocalSafeZoneStatus(BaseModel):
+    """Status of the NAS-less Local Safe-Zone Vault (0700 + read-only sealed + SHA-256)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    active: bool = Field(default=False)
+    root_path: str
+    snapshot_count: int = Field(default=0, ge=0)
+    latest_snapshot_id: Optional[str] = Field(default=None)
+    sealed_read_only: bool = Field(default=False)
+    integrity_verified: bool = Field(default=False)
+    manifest_sha256: Optional[str] = Field(default=None)
+    protected_file_count: int = Field(default=0, ge=0)
+    protected_bytes: int = Field(default=0, ge=0)
+    free_space_bytes: int = Field(default=0, ge=0)
+    detail_ko: str
+
+
+class StorageDiagnosis(BaseModel):
+    """Environment-aware storage resilience diagnosis and purchase advisor."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["pull_bunker_optimal", "local_safe_zone_active", "hardware_recommended"]
+    security_score: int = Field(..., ge=0, le=100)
+    has_dedicated_pull_vault: bool = Field(default=False)
+    vault_inbound_drop: bool = Field(default=False)
+    same_physical_disk: bool = Field(default=False)
+    free_space_bytes: int = Field(default=0, ge=0)
+    required_headroom_bytes: int = Field(default=0, ge=0)
+    purchase_alert_required: bool = Field(default=False)
+    headline_ko: str
+    reasons_ko: List[str] = Field(default_factory=list)
+    safe_zone: LocalSafeZoneStatus
+    recommendations: List[HardwareRecommendation] = Field(default_factory=list)
+
+
+class HealthCheckItem(BaseModel):
+    """Individual operational status check with a friendly explanation and 1-click fix."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    check_id: str
+    category_ko: str
+    title_ko: str
+    status: Literal["ok", "warning", "error"]
+    status_label_ko: str
+    summary_ko: str
+    why_important_ko: str
+    fix_action_id: Optional[str] = Field(default=None)
+    fix_button_label_ko: Optional[str] = Field(default=None)
+    fix_description_ko: Optional[str] = Field(default=None)
+
+
+class HealthDashboardSummary(BaseModel):
+    """Overall health score and checklist for non-expert SME operations."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    checked_at: datetime = Field(default_factory=utc_now)
+    overall_status: Literal["healthy", "attention", "critical"]
+    score: int = Field(..., ge=0, le=100)
+    ok_count: int = Field(default=0, ge=0)
+    warning_count: int = Field(default=0, ge=0)
+    error_count: int = Field(default=0, ge=0)
+    items: List[HealthCheckItem] = Field(default_factory=list)
+
+
+
 

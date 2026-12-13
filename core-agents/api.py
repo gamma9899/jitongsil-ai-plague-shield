@@ -42,6 +42,7 @@ from counter_ai import (  # noqa: E402
     remove_sandbox_mock_implant,
 )
 from guardhouse import GuardhouseManager  # noqa: E402
+from health_center import build_health_dashboard  # noqa: E402
 from llm_factory import LLMFactory  # noqa: E402
 from red_blue_loop import (  # noqa: E402
     apply_blue_remediation,
@@ -60,12 +61,19 @@ from shared.schemas import (  # noqa: E402
     FolderMetadataSummary,
     FolderTier,
     GuardhouseChallenge,
+    HealthDashboardSummary,
     PentestFinding,
     PersistenceDriftReport,
     PlaybookActionType,
+    StorageDiagnosis,
     TranslatedReport,
 )
 from smb_quarantine import list_active_smb_sessions, quarantine_smb_client  # noqa: E402
+from storage_advisor import (  # noqa: E402
+    diagnose_storage_environment,
+    export_sandbox_tier1_for_local_safe_zone,
+    verify_local_safe_zone_integrity,
+)
 from translator import translate_anomaly_event, translate_pentest_finding  # noqa: E402
 from value_triage import (  # noqa: E402
     BusinessProfile,
@@ -75,6 +83,7 @@ from value_triage import (  # noqa: E402
 )
 
 POLICY_PATH = REPO_ROOT / "sandbox" / "tier_policy.json"
+LOCAL_SAFE_ZONE_ROOT = REPO_ROOT / "sandbox" / "local_safe_zone"
 DASHBOARD_DIST = REPO_ROOT / "dashboard" / "dist"
 
 
@@ -146,6 +155,12 @@ class ChallengeRotateRequest(BaseModel):
     response_word: Optional[str] = None
 
 
+class StorageModeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    simulate_no_nas: bool = Field(default=False)
+
+
 class SystemState:
     """In-memory dashboard state synchronized with live Docker sandbox containers."""
 
@@ -170,6 +185,8 @@ class SystemState:
         self.last_persistence_report: Optional[PersistenceDriftReport] = None
         self.last_egress_observations: List[EgressObservation] = []
         self.egress_blocklist: List[str] = []
+        self.simulate_no_nas_mode: bool = False
+        self.cached_vault_inbound_drop: Optional[bool] = None
         self.patrol_scheduler = AutonomousPatrolScheduler(
             persistence_fn=lambda: _patrol_persistence_job(),
             egress_fn=lambda: _patrol_egress_job(),
@@ -450,11 +467,91 @@ def _execute_command_center_bootstrap(
     return cc_res
 
 
+def _check_vault_inbound_drop(force_refresh: bool = False) -> bool:
+    if state.cached_vault_inbound_drop is not None and not force_refresh:
+        return state.cached_vault_inbound_drop
+    proc = _docker_cmd(
+        ["exec", "sme-backup-vault", "iptables", "-S", "INPUT"],
+        timeout=5.0,
+    )
+    if proc.returncode == 0:
+        is_drop = "-P INPUT DROP" in proc.stdout
+        state.cached_vault_inbound_drop = is_drop
+        return is_drop
+    return False
+
+
+def _get_storage_diagnosis(
+    simulate_no_nas: Optional[bool] = None,
+    containers: Optional[List[Dict[str, str]]] = None,
+) -> StorageDiagnosis:
+    active_containers = containers if containers is not None else _get_sandbox_containers()
+    vault_up = any(
+        c.get("name") == "sme-backup-vault"
+        and (
+            str(c.get("state", "")).lower() == "running"
+            or str(c.get("status", "")).lower().startswith("up")
+        )
+        for c in active_containers
+    )
+    vault_drop = _check_vault_inbound_drop() if vault_up else False
+    sim_no_nas = (
+        state.simulate_no_nas_mode if simulate_no_nas is None else bool(simulate_no_nas)
+    )
+    tier1_bytes = sum(t.total_size_bytes for t in state.tiers if t.tier.value == 1)
+    if tier1_bytes <= 0:
+        tier1_bytes = 1024 * 1024
+    workstation_count = max(1, sum(1 for a in state.assets if not a.is_ot_device))
+    return diagnose_storage_environment(
+        has_dedicated_pull_vault=vault_up,
+        vault_inbound_drop=vault_drop,
+        source_path=REPO_ROOT / "sandbox",
+        safe_zone_root=LOCAL_SAFE_ZONE_ROOT,
+        tier1_bytes=tier1_bytes,
+        workstation_count=workstation_count,
+        simulate_no_nas=sim_no_nas,
+    )
+
+
+def _get_health_dashboard(
+    containers: Optional[List[Dict[str, str]]] = None,
+    snapshots: Optional[List[Dict[str, Any]]] = None,
+    storage_diagnosis: Optional[StorageDiagnosis] = None,
+) -> HealthDashboardSummary:
+    active_containers = containers if containers is not None else _get_sandbox_containers()
+    active_snapshots = snapshots if snapshots is not None else _get_vault_snapshots()
+    storage_diag = (
+        storage_diagnosis
+        if storage_diagnosis is not None
+        else _get_storage_diagnosis(containers=active_containers)
+    )
+    return build_health_dashboard(
+        sandbox_containers=active_containers,
+        bootstrap_completed=state.bootstrap_completed,
+        adaptive_profile=state.adaptive_profile,
+        tiers=state.tiers,
+        assets=state.assets,
+        vault_snapshot_count=len(active_snapshots),
+        findings=state.findings,
+        active_challenges=state.guardhouse.list_challenges(),
+        patrol_status=state.patrol_scheduler.get_status(),
+        persistence_report=state.last_persistence_report,
+        egress_observations=state.last_egress_observations,
+        storage_diagnosis=storage_diag,
+    )
+
+
 @app.get("/api/status")
 def get_status() -> Dict[str, Any]:
     """Return unified vaccine-style shield status, sandbox health, and LLM cost metrics."""
     containers = _get_sandbox_containers()
     snapshots = _get_vault_snapshots()
+    storage_diag = _get_storage_diagnosis(containers=containers)
+    health_dash = _get_health_dashboard(
+        containers=containers,
+        snapshots=snapshots,
+        storage_diagnosis=storage_diag,
+    )
     open_critical = [
         f for f in state.findings if f.reaches_tier1 and not f.verified_fixed
     ]
@@ -504,6 +601,9 @@ def get_status() -> Dict[str, Any]:
         "egress_blocklist": list(state.egress_blocklist),
         "watermark_registry_count": state.watermarks.count(),
         "patrol_scheduler": state.patrol_scheduler.get_status(),
+        "storage_diagnosis": storage_diag.model_dump(mode="json"),
+        "health_dashboard": health_dash.model_dump(mode="json"),
+        "simulate_no_nas_mode": state.simulate_no_nas_mode,
         "llm_stats": {
             "provider": state.llm_factory.config.provider,
             "mock_mode": state.llm_factory.config.mock_mode,
@@ -1427,6 +1527,201 @@ def trigger_autonomous_patrol_now() -> Dict[str, Any]:
         **result,
         "patrol_scheduler": result["status"],
         "message_ko": "24시간 자율 순찰(잠복 말뚝·출구 세관·일일 암구호 점검) 1회 즉시 완료",
+    }
+
+
+def _apply_single_health_fix(check_id: str) -> tuple[str, Any]:
+    if check_id == "sandbox_infra":
+        containers = _get_sandbox_containers()
+        _check_vault_inbound_drop(force_refresh=True)
+        return ("사내망 격리 컨테이너 4개 및 방화벽 상태를 재점검했습니다.", containers)
+
+    if check_id == "command_center_profile":
+        cc = _execute_command_center_bootstrap()
+        return (cc.profile.summary_ko, {"bootstrap_completed": True})
+
+    if check_id == "vault_pull_backup":
+        if not POLICY_PATH.exists() or not state.tiers:
+            _execute_command_center_bootstrap()
+        res = trigger_vault_pull_backup()
+        return ("읽기 전용(vault_ro) 계정으로 불변 Pull 백업 스냅샷 1회를 즉시 완료했습니다.", res)
+
+    if check_id == "storage_safe_zone":
+        storage_diag = _get_storage_diagnosis()
+        if not storage_diag.safe_zone.active:
+            sz = export_sandbox_tier1_for_local_safe_zone(LOCAL_SAFE_ZONE_ROOT)
+            ver = verify_local_safe_zone_integrity(LOCAL_SAFE_ZONE_ROOT)
+            return (
+                "여유 디스크 공간에 읽기 전용(0444/0555) SHA-256 로컬 불변 보안구역을 생성·봉인했습니다.",
+                {"safe_zone": sz.model_dump(mode="json"), "verification": ver},
+            )
+        ver = verify_local_safe_zone_integrity(LOCAL_SAFE_ZONE_ROOT)
+        return (ver["message_ko"], ver)
+
+    if check_id == "weak_credentials":
+        open_weak = [
+            f
+            for f in state.findings
+            if f.template_id == "tpl-smb-weak-creds" and not f.verified_fixed
+        ]
+        if not state.findings:
+            res = run_red_blue(RedBlueRequest(auto_remediate=True, live_sandbox=True))
+            return ("사내망 모의해킹 점검 및 약한 NAS 비밀번호 자동 치료를 완료했습니다.", res)
+        if open_weak:
+            res = execute_playbook(
+                PlaybookExecuteRequest(action=PlaybookActionType.AUTO_REMEDIATE_HOLE)
+            )
+            return ("약한 NAS 비밀번호 구멍을 강화하고 재공격 검증을 완료했습니다.", res)
+        res = run_red_blue(RedBlueRequest(auto_remediate=False, live_sandbox=True))
+        return ("비파괴 모의해킹 재검증을 완료했습니다.", res)
+
+    if check_id == "ot_guardrail":
+        res = run_red_blue(RedBlueRequest(auto_remediate=False, live_sandbox=True))
+        return ("공장 생산설비(Modbus 502) 비파괴 보호 가드레일(Passive Only) 상태를 재확인했습니다.", res)
+
+    if check_id == "guardhouse_oob":
+        res = rotate_guardhouse_password(ChallengeRotateRequest())
+        return (res["message_ko"], res)
+
+    if check_id == "patrol_scheduler":
+        res = trigger_autonomous_patrol_now()
+        return (res["message_ko"], res)
+
+    if check_id == "persistence_baseline":
+        if state.last_persistence_report and not state.last_persistence_report.clean:
+            res = remove_persistence_mock_implant()
+            return (res["message_ko"], res)
+        res = run_persistence_sweep()
+        return (res["message_ko"], res)
+
+    if check_id == "egress_posture":
+        res = inspect_egress()
+        state.cached_vault_inbound_drop = bool(res.get("vault_inbound_drop", False))
+        return (res["message_ko"], res)
+
+    raise HTTPException(status_code=404, detail=f"Unknown health check_id: {check_id}")
+
+
+@app.get("/api/health-checks")
+def get_health_checks() -> Dict[str, Any]:
+    """Return real-time 10-item operations health score and per-item 1-click fix controls."""
+    containers = _get_sandbox_containers()
+    snapshots = _get_vault_snapshots()
+    storage_diag = _get_storage_diagnosis(containers=containers)
+    health_dash = _get_health_dashboard(
+        containers=containers,
+        snapshots=snapshots,
+        storage_diagnosis=storage_diag,
+    )
+    return {
+        **health_dash.model_dump(mode="json"),
+        "storage_diagnosis": storage_diag.model_dump(mode="json"),
+        "simulate_no_nas_mode": state.simulate_no_nas_mode,
+    }
+
+
+@app.post("/api/health-checks/fix-all")
+def fix_all_safe_health_checks() -> Dict[str, Any]:
+    """Automatically fix all warning/error items using verified safe playbooks."""
+    order = [
+        "sandbox_infra",
+        "command_center_profile",
+        "vault_pull_backup",
+        "weak_credentials",
+        "ot_guardrail",
+        "storage_safe_zone",
+        "persistence_baseline",
+        "patrol_scheduler",
+        "egress_posture",
+    ]
+    fixed_ids: List[str] = []
+    for cid in order:
+        current = _get_health_dashboard()
+        match = next((it for it in current.items if it.check_id == cid), None)
+        if match is None or match.status == "ok":
+            continue
+        _apply_single_health_fix(cid)
+        fixed_ids.append(cid)
+
+    final_storage = _get_storage_diagnosis()
+    final_health = _get_health_dashboard(storage_diagnosis=final_storage)
+    return {
+        "fixed_ids": fixed_ids,
+        "health_dashboard": final_health.model_dump(mode="json"),
+        "storage_diagnosis": final_storage.model_dump(mode="json"),
+        "message_ko": (
+            f"안전 항목 일괄 자동 조치 완료 ({len(fixed_ids)}건 처리 · 운영 점수 {final_health.score}/100점)"
+            if fixed_ids
+            else f"모든 점검 항목이 이미 정상 상태입니다 ({final_health.score}/100점)."
+        ),
+    }
+
+
+@app.post("/api/health-checks/{check_id}/fix")
+def fix_single_health_check(check_id: str) -> Dict[str, Any]:
+    """Execute the dedicated 1-click control/fix action for a single health check item."""
+    msg, detail = _apply_single_health_fix(check_id)
+    storage_diag = _get_storage_diagnosis()
+    health_dash = _get_health_dashboard(storage_diagnosis=storage_diag)
+    return {
+        "fixed_check_id": check_id,
+        "message_ko": msg,
+        "detail": detail,
+        "health_dashboard": health_dash.model_dump(mode="json"),
+        "storage_diagnosis": storage_diag.model_dump(mode="json"),
+    }
+
+
+@app.get("/api/storage/diagnose")
+def diagnose_storage(simulate_no_nas: Optional[bool] = None) -> Dict[str, Any]:
+    """Diagnose dedicated Pull vault vs NAS-less Local Safe-Zone & hardware purchase needs."""
+    diag = _get_storage_diagnosis(simulate_no_nas=simulate_no_nas)
+    return diag.model_dump(mode="json")
+
+
+@app.post("/api/storage/mode")
+def set_storage_simulation_mode(req: StorageModeRequest) -> Dict[str, Any]:
+    """Toggle sandbox preview mode for NAS-less small-office environments."""
+    state.simulate_no_nas_mode = bool(req.simulate_no_nas)
+    storage_diag = _get_storage_diagnosis()
+    health_dash = _get_health_dashboard(storage_diagnosis=storage_diag)
+    return {
+        "simulate_no_nas": state.simulate_no_nas_mode,
+        "storage_diagnosis": storage_diag.model_dump(mode="json"),
+        "health_dashboard": health_dash.model_dump(mode="json"),
+        "message_ko": (
+            "NAS 없는 소규모 사무실 환경 미리보기를 켰습니다. 대안 보안구역 구성과 물리 저장소 권장 진단을 확인하세요."
+            if state.simulate_no_nas_mode
+            else "전용 Pull 백업 벙커(NAS 분리) 기준 모드로 복귀했습니다."
+        ),
+    }
+
+
+@app.post("/api/storage/provision-safe-zone")
+def provision_local_safe_zone_route() -> Dict[str, Any]:
+    """Create a 0700-isolated, 0444/0555 read-only sealed Local Safe-Zone snapshot in spare disk space."""
+    sz = export_sandbox_tier1_for_local_safe_zone(LOCAL_SAFE_ZONE_ROOT)
+    storage_diag = _get_storage_diagnosis()
+    health_dash = _get_health_dashboard(storage_diagnosis=storage_diag)
+    return {
+        "safe_zone": sz.model_dump(mode="json"),
+        "storage_diagnosis": storage_diag.model_dump(mode="json"),
+        "health_dashboard": health_dash.model_dump(mode="json"),
+        "message_ko": sz.detail_ko,
+    }
+
+
+@app.post("/api/storage/verify-safe-zone")
+def verify_local_safe_zone_route() -> Dict[str, Any]:
+    """Verify SHA-256 integrity of the latest sealed Local Safe-Zone snapshot."""
+    ver = verify_local_safe_zone_integrity(LOCAL_SAFE_ZONE_ROOT)
+    storage_diag = _get_storage_diagnosis()
+    health_dash = _get_health_dashboard(storage_diagnosis=storage_diag)
+    return {
+        "verification": ver,
+        "storage_diagnosis": storage_diag.model_dump(mode="json"),
+        "health_dashboard": health_dash.model_dump(mode="json"),
+        "message_ko": ver["message_ko"],
     }
 
 

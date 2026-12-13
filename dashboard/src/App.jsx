@@ -21,6 +21,10 @@ import {
   KeyRound,
   Eye,
   EyeOff,
+  Activity,
+  AlertTriangle,
+  Database,
+  Server,
 } from "lucide-react";
 
 const TIER_BADGES = {
@@ -42,8 +46,20 @@ function formatMB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (n >= 1024 * 1024 * 1024) {
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  if (n >= 1024 * 1024) {
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.max(0, Math.round(n / 1024))} KB`;
+}
+
 export default function App() {
   const [status, setStatus] = useState(null);
+  const [activeTab, setActiveTab] = useState("command");
   const [busyAction, setBusyAction] = useState("");
   const [toast, setToast] = useState("");
   const [industry, setIndustry] = useState("");
@@ -142,6 +158,10 @@ export default function App() {
   const lastSmbLog = status?.smb_quarantine_log?.[status.smb_quarantine_log.length - 1];
   const guardhouseBrief = status?.guardhouse_brief;
   const activeChallenges = status?.active_challenges || [];
+  const healthDash = status?.health_dashboard;
+  const storageDiag = status?.storage_diagnosis;
+  const simulateNoNas = Boolean(status?.simulate_no_nas_mode ?? storageDiag?.simulate_no_nas);
+  const healthAttentionCount = (healthDash?.warning_count || 0) + (healthDash?.error_count || 0);
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
@@ -225,6 +245,49 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-6 pt-6">
+        {/* 2-Tab Navigation Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setActiveTab("command")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                activeTab === "command"
+                  ? "bg-emerald-700 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              지휘통제실 (보안 작전 현황)
+            </button>
+            <button
+              onClick={() => setActiveTab("health")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                activeTab === "health"
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <Activity className="h-4 w-4" />
+              설치·운영 상태 점검 &amp; 항목별 제어
+              {healthAttentionCount > 0 ? (
+                <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-extrabold text-slate-950">
+                  확인 {healthAttentionCount}건
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                  10/10 정상
+                </span>
+              )}
+            </button>
+          </div>
+          {busyAction && (
+            <span className="inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-emerald-700">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              {busyAction} 진행 중...
+            </span>
+          )}
+        </div>
+
         {toast && (
           <div className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900">
             <span>{toast}</span>
@@ -233,6 +296,9 @@ export default function App() {
             </button>
           </div>
         )}
+
+        {activeTab === "command" && (
+          <>
 
         {/* Command Center Zero-Click Adaptive Profiling & Tailored Strategy Card */}
         <section className="rounded-2xl border-2 border-emerald-300 bg-white p-6 shadow-xs">
@@ -1205,6 +1271,375 @@ export default function App() {
             )}
           </div>
         </section>
+          </>
+        )}
+
+        {activeTab === "health" && (
+          <>
+            {/* Top Operations Health Score Banner */}
+            <section
+              className={`rounded-2xl border-2 p-6 shadow-xs ${
+                healthDash?.overall_status === "critical"
+                  ? "border-rose-300 bg-rose-50/70"
+                  : healthDash?.overall_status === "attention"
+                  ? "border-amber-300 bg-amber-50/70"
+                  : "border-emerald-300 bg-emerald-50/70"
+              }`}
+            >
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-bold ${
+                        healthDash?.overall_status === "critical"
+                          ? "bg-rose-200 text-rose-900"
+                          : healthDash?.overall_status === "attention"
+                          ? "bg-amber-200 text-amber-900"
+                          : "bg-emerald-200 text-emerald-900"
+                      }`}
+                    >
+                      <Activity className="h-3.5 w-3.5" />
+                      {healthDash?.overall_status === "critical"
+                        ? "긴급 조치 필요"
+                        : healthDash?.overall_status === "attention"
+                        ? "일부 확인·조치 권장"
+                        : "전 항목 정상 가동"}
+                    </span>
+                    <span className="text-sm font-bold text-slate-800">
+                      정상 {healthDash?.ok_count ?? 0}건 · 확인필요 {healthDash?.warning_count ?? 0}건 · 긴급{" "}
+                      {healthDash?.error_count ?? 0}건
+                    </span>
+                  </div>
+                  <h2 className="text-xl font-extrabold text-slate-900 md:text-2xl">
+                    설치·운영 상태 점수: {healthDash?.score ?? 0} / 100점
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    각 보안 기능의 현재 작동 상태와 “왜 필요한지” 쉬운 설명을 확인하고, 경고 항목은 오른쪽 버튼 한 번으로 바로 정상화할 수 있습니다.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2 self-start">
+                  <button
+                    onClick={async () => {
+                      await fetchStatus();
+                      setToast("최신 10대 운영 점검 상태를 다시 불러왔습니다.");
+                    }}
+                    disabled={Boolean(busyAction)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-xs transition hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${busyAction ? "animate-spin" : ""}`} />
+                    상태 다시 점검
+                  </button>
+                  <button
+                    onClick={() => runAction("안전 항목 일괄 자동 조치", "/api/health-checks/fix-all", {})}
+                    disabled={Boolean(busyAction)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <Wrench className="h-4 w-4" />
+                    안전 항목 일괄 자동 조치
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* 10-Item Health Check & Per-Item 1-Click Control Grid */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-900">
+                  10대 핵심 방어선 실시간 점검 &amp; 항목별 원클릭 제어
+                </h3>
+                <span className="text-xs text-slate-500">
+                  항목별 버튼을 누르면 해당 기능만 안전하게 점검·치료·복구합니다
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {(healthDash?.items || []).map((item) => {
+                  const isErr = item.status === "error";
+                  const isWarn = item.status === "warning";
+                  return (
+                    <div
+                      key={item.check_id}
+                      className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-xs ${
+                        isErr
+                          ? "border-rose-300"
+                          : isWarn
+                          ? "border-amber-300"
+                          : "border-slate-200"
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                              {item.category_ko}
+                            </span>
+                            <h4 className="text-base font-bold text-slate-900">{item.title_ko}</h4>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
+                              isErr
+                                ? "bg-rose-100 text-rose-800"
+                                : isWarn
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
+                            {item.status_label_ko}
+                          </span>
+                        </div>
+
+                        <p className="text-sm font-medium text-slate-800">{item.summary_ko}</p>
+
+                        <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+                          <span className="font-bold text-slate-800">왜 중요한가요? </span>
+                          {item.why_important_ko}
+                        </div>
+                      </div>
+
+                      {item.fix_button_label_ko && (
+                        <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                          <span className="text-xs text-slate-500">
+                            {item.fix_description_ko}
+                          </span>
+                          <button
+                            onClick={() =>
+                              runAction(
+                                item.fix_button_label_ko || item.title_ko,
+                                `/api/health-checks/${item.check_id}/fix`,
+                                {}
+                              )
+                            }
+                            disabled={Boolean(busyAction)}
+                            title={item.fix_description_ko || ""}
+                            className={`shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                              isErr
+                                ? "bg-rose-600 text-white hover:bg-rose-700"
+                                : isWarn
+                                ? "bg-amber-500 text-slate-950 hover:bg-amber-400"
+                                : "bg-slate-900 text-white hover:bg-slate-800"
+                            }`}
+                          >
+                            <Wrench className="h-3.5 w-3.5" />
+                            {item.fix_button_label_ko}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* NAS-less Alternative Safe-Zone & Storage Environment Advisor */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
+              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-0.5 text-xs font-bold text-indigo-800">
+                      <Database className="h-3.5 w-3.5" />
+                      NAS 없는 환경 대안 보안구역 &amp; 저장소 진단·구매 가이드
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        storageDiag?.mode === "pull_bunker_optimal"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : storageDiag?.mode === "local_safe_zone_active"
+                          ? "bg-teal-100 text-teal-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {storageDiag?.mode === "pull_bunker_optimal"
+                        ? "최적 (전용 Pull 벙커)"
+                        : storageDiag?.mode === "local_safe_zone_active"
+                        ? "로컬 불변 보안구역 가동 중"
+                        : "대안 보안구역 / 추가 저장소 권장"}
+                    </span>
+                    <span className="text-xs font-bold text-slate-700">
+                      저장소 회복력 {storageDiag?.security_score ?? 0}/100점
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    {storageDiag?.headline_ko || "저장소 환경을 진단하는 중입니다..."}
+                  </h3>
+                </div>
+
+                <button
+                  onClick={() =>
+                    runAction("저장소 환경 모드 전환", "/api/storage/mode", {
+                      simulate_no_nas: !simulateNoNas,
+                    })
+                  }
+                  disabled={Boolean(busyAction)}
+                  className={`shrink-0 inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                    simulateNoNas
+                      ? "border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200"
+                      : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  NAS 없는 소규모 사무실 환경 미리보기: {simulateNoNas ? "켜짐 (ON)" : "꺼짐 (OFF)"}
+                </button>
+              </div>
+
+              {storageDiag?.purchase_alert_required && (
+                <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1.5">
+                  <div className="flex items-center gap-2 font-bold text-amber-900">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                    물리 분리 저장소 도입 권장 알림 (단일 디스크 손상·권한 탈취 대비)
+                  </div>
+                  <p className="text-xs leading-relaxed text-amber-900">
+                    전용 NAS가 없어도 아래 ‘로컬 불변 보안구역(0700 + 0444/0555 + SHA-256)’으로 랜섬웨어 변조는 즉시 막을 수 있습니다. 다만 물리 디스크 고장이나 PC 최상위 관리자 탈취까지 100% 대비하려면 아래 예산별 가이드를 참고해 물리 분리 백업 저장소를 추가하는 것을 권장합니다.
+                  </p>
+                </div>
+              )}
+
+              {!!storageDiag?.reasons_ko?.length && (
+                <ul className="space-y-1 rounded-xl bg-slate-50 p-4 text-xs text-slate-700">
+                  {storageDiag.reasons_ko.map((reason, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      <span>{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {/* Local Safe-Zone Card */}
+              {storageDiag?.safe_zone && (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+                  <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FolderLock className="h-4 w-4 text-indigo-700" />
+                        <span className="text-sm font-bold text-slate-900">
+                          로컬 불변 보안구역 (Local Safe-Zone Vault)
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                            storageDiag.safe_zone.active
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {storageDiag.safe_zone.active ? "봉인 활성화됨" : "미생성"}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-xs text-slate-500">
+                        경로: {storageDiag.safe_zone.root_path}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() =>
+                          runAction("로컬 불변 보안구역 생성", "/api/storage/provision-safe-zone", {})
+                        }
+                        disabled={Boolean(busyAction)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        여유 공간에 로컬 불변 보안구역 생성
+                      </button>
+                      <button
+                        onClick={() =>
+                          runAction("로컬 보안구역 무결성 검증", "/api/storage/verify-safe-zone", {})
+                        }
+                        disabled={Boolean(busyAction)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-800 transition hover:bg-indigo-50 disabled:opacity-50"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        보안구역 SHA-256 무결성 검증
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 text-xs md:grid-cols-5">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="text-slate-500">스냅샷 / 파일</div>
+                      <div className="mt-1 font-bold text-slate-900">
+                        {storageDiag.safe_zone.snapshot_count}건 · {storageDiag.safe_zone.protected_file_count}개
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="text-slate-500">읽기 전용 봉인</div>
+                      <div className="mt-1 font-bold text-slate-900">
+                        {storageDiag.safe_zone.sealed_read_only ? "0444/0555 봉인됨" : "대기"}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="text-slate-500">SHA-256 검증</div>
+                      <div className="mt-1 font-bold text-slate-900">
+                        {storageDiag.safe_zone.integrity_verified ? "검증 통과" : "미검증"}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="text-slate-500">보호된 용량</div>
+                      <div className="mt-1 font-bold text-slate-900">
+                        {formatBytes(storageDiag.safe_zone.protected_bytes)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="text-slate-500">디스크 여유 공간</div>
+                      <div className="mt-1 font-bold text-slate-900">
+                        {formatBytes(storageDiag.free_space_bytes)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <span>{storageDiag.safe_zone.detail_ko}</span>
+                    {storageDiag.safe_zone.manifest_sha256 && (
+                      <span className="font-mono text-[11px] text-slate-500">
+                        manifest: {storageDiag.safe_zone.manifest_sha256.slice(0, 16)}...
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Budget-Tiered Hardware Purchase & Setup Guide */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Server className="h-4 w-4 text-slate-700" />
+                  <h4 className="text-base font-bold text-slate-900">
+                    예산별 물리 백업 저장소 구매·설치 가이드
+                  </h4>
+                </div>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  {(storageDiag?.recommendations || []).map((rec) => (
+                    <div
+                      key={rec.tier_id}
+                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                            {rec.budget_label_ko}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {rec.security_level_ko}
+                          </span>
+                        </div>
+                        <h5 className="text-sm font-extrabold text-slate-900">{rec.title_ko}</h5>
+                        <p className="text-xs text-slate-600">{rec.hardware_spec_ko}</p>
+                      </div>
+
+                      <div className="rounded-xl bg-slate-50 p-3 space-y-1.5">
+                        <div className="text-[11px] font-bold text-slate-700">구매 후 설치 순서</div>
+                        <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600">
+                          {(rec.setup_steps_ko || []).map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </>
+        )}
       </main>
     </div>
   );
