@@ -85,8 +85,8 @@ flowchart LR
 
 ### 원클릭 실행
 ```bash
-git clone https://github.com/<your-id>/sme-immune-system.git
-cd sme-immune-system
+git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git
+cd jitongsil-ai-plague-shield
 ./scripts/quickstart.sh
 ```
 
