@@ -87,11 +87,21 @@ const COPY = {
     storTitle: "Strong Defense Even Without a Dedicated NAS",
     storLead:
       "Small shops without a separate NAS immediately seal snapshots inside a 0700 + 0444/0555 + SHA-256 Local Safe-Zone, while Storage Advisor alerts only when physical separation genuinely improves survivability.",
-    qsEyebrow: "3-STEP LOCAL SANDBOX",
-    qsTitle: "Run the Full 4-Node Sandbox & Live Dashboard in 60 Seconds",
-    qsCopyBtn: "Copy Commands",
+    qsEyebrow: "AI AGENT OR 3-LINE TERMINAL",
+    qsTitle: "Let Your Coding Agent Install It — Or Run 3 Lines Manually",
+    qsTabAgent: "Ask Your AI Agent",
+    qsTabManual: "Manual Terminal (3 Lines)",
+    qsCopyPromptBtn: "Copy Prompt",
+    qsCopyCmdBtn: "Copy Commands",
     qsCopiedBtn: "Copied!",
-    qsNote:
+    qsAgentsLink: "Read AGENTS.md Runbook ->",
+    qsAgentPrompt:
+      "Clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git, read AGENTS.md, run bash scripts/quickstart.sh --check and --setup-only inside the isolated Docker sandbox (DRY_RUN=true, $0 mock mode), verify pytest, and start the dashboard on http://127.0.0.1:8000/?lang=en.",
+    qsManualCmd:
+      "git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git\ncd jitongsil-ai-plague-shield\nbash scripts/quickstart.sh",
+    qsAgentNote:
+      "Works with Claude Code, Cursor, Codex, Antigravity, Gemini CLI & Windsurf. Follows auditable AGENTS.md rules instead of blind curl | bash scripts.",
+    qsManualNote:
       "Requires Docker + Python 3.11+ + Node.js 20+. Runs safely inside the isolated sme-sandbox-net bridge with DRY_RUN=true and LLM_MOCK_MODE=true by default ($0 API cost).",
     honEyebrow: "NO SECURITY SNAKE OIL",
     honTitle: "Honest Red-Team Assessment",
@@ -333,11 +343,21 @@ const COPY = {
     storTitle: "별도 NAS가 없는 소규모 사무실에서도 방어력을 유지합니다",
     storLead:
       "전용 NAS가 없다면 기존 디스크 여유 공간에 0700 + 0444/0555 + SHA-256 로컬 불변 보안구역을 1클릭 생성하고, 물리 분리가 꼭 필요한 시점에만 예산별 하드웨어를 안내합니다.",
-    qsEyebrow: "3단계 원클릭 실행",
-    qsTitle: "60초 만에 4노드 Docker 샌드박스 · 대시보드 바로 띄우기",
-    qsCopyBtn: "명령어 복사",
+    qsEyebrow: "AI 에이전트 또는 터미널 3줄 실행",
+    qsTitle: "AI 코딩 에이전트에게 설치를 맡기거나 터미널 3줄로 바로 실행하세요",
+    qsTabAgent: "AI 에이전트에게 맡기기",
+    qsTabManual: "터미널 직접 실행 (3줄)",
+    qsCopyPromptBtn: "프롬프트 복사",
+    qsCopyCmdBtn: "명령어 복사",
     qsCopiedBtn: "복사 완료!",
-    qsNote:
+    qsAgentsLink: "AGENTS.md 안전 런북 보기 ->",
+    qsAgentPrompt:
+      "https://github.com/gamma9899/jitongsil-ai-plague-shield.git 저장소를 클론하고 AGENTS.md 안전 절차에 따라 bash scripts/quickstart.sh --check 및 --setup-only로 Docker 격리 샌드박스(DRY_RUN=true, API 비용 0원)를 설치·pytest 검증한 뒤 대시보드를 http://127.0.0.1:8000/?lang=ko 에서 띄워줘.",
+    qsManualCmd:
+      "git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git\ncd jitongsil-ai-plague-shield\nbash scripts/quickstart.sh",
+    qsAgentNote:
+      "Claude Code, Cursor, Codex, Antigravity, Gemini CLI, Windsurf 지원 · 출처 모를 curl | bash 대신 공개된 AGENTS.md 런북대로 검증 후 실행합니다.",
+    qsManualNote:
       "Docker + Python 3.11+ + Node.js 20+ 환경에서 DRY_RUN=true, LLM_MOCK_MODE=true(API 비용 0원) 및 격리 네트워크 sme-sandbox-net 내부에서만 안전하게 구동됩니다.",
     honEyebrow: "과장 없는 투명성",
     honTitle: "최상위 자율 AI 에이전트 대비 솔직한 자가 진단",
@@ -498,6 +518,7 @@ let activeGalleryIdx = 0;
 let wrongStrikes = 0;
 let demoState = "frozen"; // "frozen" | "ok" | "locked"
 let whiteboardOpen = false;
+let qsMode = "agent";
 
 function getInitialLang() {
   const params = new URLSearchParams(window.location.search);
@@ -660,6 +681,27 @@ function renderGuardhouseDemo() {
   }
 }
 
+function renderQuickstart() {
+  const dict = COPY[currentLang];
+  const agentTab = document.getElementById("qs-tab-agent");
+  const manualTab = document.getElementById("qs-tab-manual");
+  const preEl = document.getElementById("quickstart-code");
+  const noteEl = document.getElementById("qs-note");
+  const copyBtn = document.getElementById("copy-quickstart-btn");
+  if (!agentTab || !manualTab || !preEl || !noteEl || !copyBtn) return;
+
+  const isAgent = qsMode === "agent";
+  agentTab.classList.toggle("is-active", isAgent);
+  manualTab.classList.toggle("is-active", !isAgent);
+  agentTab.setAttribute("aria-selected", isAgent ? "true" : "false");
+  manualTab.setAttribute("aria-selected", !isAgent ? "true" : "false");
+
+  preEl.classList.toggle("is-prompt", isAgent);
+  preEl.textContent = isAgent ? dict.qsAgentPrompt : dict.qsManualCmd;
+  noteEl.textContent = isAgent ? dict.qsAgentNote : dict.qsManualNote;
+  copyBtn.textContent = isAgent ? dict.qsCopyPromptBtn : dict.qsCopyCmdBtn;
+}
+
 function renderAll() {
   renderStaticText();
   renderGallery();
@@ -667,6 +709,7 @@ function renderAll() {
   renderStorageTiers();
   renderHonestAssessment();
   renderGuardhouseDemo();
+  renderQuickstart();
 }
 
 function switchLanguage(lang) {
@@ -764,6 +807,19 @@ document.addEventListener("DOMContentLoaded", () => {
     renderGuardhouseDemo();
   });
 
+  const agentTab = document.getElementById("qs-tab-agent");
+  const manualTab = document.getElementById("qs-tab-manual");
+  if (agentTab && manualTab) {
+    agentTab.addEventListener("click", () => {
+      qsMode = "agent";
+      renderQuickstart();
+    });
+    manualTab.addEventListener("click", () => {
+      qsMode = "manual";
+      renderQuickstart();
+    });
+  }
+
   const copyBtn = document.getElementById("copy-quickstart-btn");
   copyBtn.addEventListener("click", async () => {
     const code = document.getElementById("quickstart-code").textContent;
@@ -779,7 +835,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     copyBtn.textContent = COPY[currentLang].qsCopiedBtn;
     setTimeout(() => {
-      copyBtn.textContent = COPY[currentLang].qsCopyBtn;
+      const dict = COPY[currentLang];
+      copyBtn.textContent = qsMode === "agent" ? dict.qsCopyPromptBtn : dict.qsCopyCmdBtn;
     }, 1800);
   });
 });

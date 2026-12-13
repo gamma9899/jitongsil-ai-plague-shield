@@ -59,8 +59,18 @@ All required runtime tools are free and open source:
 
 ---
 
-## 3. 3-Step Quickstart
+## 3. Quickstart: AI Coding Agent (1 Prompt) or Manual 3-Step Install
 
+### Option A — Let Your AI Coding Agent Install It (1 Prompt)
+Using **Claude Code, Cursor, Codex, Antigravity, Gemini CLI, or Windsurf**? Paste this single prompt inside your terminal or IDE agent:
+
+```text
+Clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git, read AGENTS.md, run bash scripts/quickstart.sh --check and --setup-only inside the isolated Docker sandbox (DRY_RUN=true, $0 mock mode), verify pytest, and start the dashboard on http://127.0.0.1:8000/?lang=en.
+```
+
+> **Auditable & Zero Blind Execution**: No `curl | bash` guesswork — your agent follows the explicit safety runbook in [`AGENTS.md`](AGENTS.md) (`DRY_RUN=true`, `LLM_MOCK_MODE=true`, isolated `sme-sandbox-net`).
+
+### Option B — Manual 3-Step Terminal Install
 Open a terminal (**Ubuntu WSL2** on Windows, **Terminal** on macOS/Linux) and run:
 
 ```bash
@@ -74,7 +84,7 @@ cd jitongsil-ai-plague-shield
 bash scripts/quickstart.sh
 ```
 
-> **What `quickstart.sh` automates**: creates `.venv` and installs Python dependencies -> builds `dashboard/dist` -> starts 4 isolated Docker sandbox containers (`victim-nas`, `victim-pc`, `mock-ot-plc`, `backup-vault`) -> launches the FastAPI + React dashboard at `http://127.0.0.1:8000` (use `?lang=en` or click `EN` in the top-right toggle; run `bash scripts/quickstart.sh --check` for dry environment validation).
+> **What `quickstart.sh` automates**: creates `.venv` and installs Python dependencies -> builds `dashboard/dist` -> starts 4 isolated Docker sandbox containers (`victim-nas`, `victim-pc`, `mock-ot-plc`, `backup-vault`) -> launches the FastAPI + React dashboard at `http://127.0.0.1:8000` (use `?lang=en` or click `EN` in the top-right toggle; run `--check` to verify prerequisites or `--setup-only` for non-blocking setup).
 
 ---
 
@@ -246,6 +256,7 @@ We explicitly document both mathematical strengths and realistic boundaries rath
 
 ## Documentation & License
 
+- 🤖 [**AI Coding Agent Install & Safety Runbook (`AGENTS.md`)**](AGENTS.md)
 - 🩺 [**Operations & Per-Item Control Manual (`docs/OPERATIONS_GUIDE.md`)**](docs/OPERATIONS_GUIDE.md)
 - 💾 [**NAS-less Safe-Zone & Storage Hardware Guide (`docs/STORAGE_GUIDE.md`)**](docs/STORAGE_GUIDE.md)
 - 🔐 [Security Policy & Safety Guardrails (`SECURITY.md`)](SECURITY.md)

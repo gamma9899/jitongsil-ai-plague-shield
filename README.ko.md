@@ -55,8 +55,18 @@
 
 ---
 
-## 3. 딱 3단계 초간단 설치 및 실행 방법
+## 3. 설치 및 실행: AI 에이전트에 맡기기 또는 터미널 3줄 설치
 
+### 방법 A — AI 코딩 에이전트에게 설치 맡기기 (프롬프트 1줄 복붙)
+**Claude Code, Cursor, Codex, Antigravity, Gemini CLI, Windsurf** 등을 사용 중이라면 아래 문장 1줄만 에이전트에게 붙여넣으세요:
+
+```text
+https://github.com/gamma9899/jitongsil-ai-plague-shield.git 저장소를 클론하고 AGENTS.md 안전 절차에 따라 bash scripts/quickstart.sh --check 및 --setup-only로 Docker 격리 샌드박스(DRY_RUN=true, API 비용 0원)를 설치·pytest 검증한 뒤 대시보드를 http://127.0.0.1:8000/?lang=ko 에서 띄워줘.
+```
+
+> **검증 가능한 투명한 설치**: 출처 모를 `curl | bash` 스크립트 대신, 에이전트가 공개된 안전 런북([`AGENTS.md`](AGENTS.md))을 읽고 `DRY_RUN=true` · 격리망(`sme-sandbox-net`) 원칙대로 설치·검증합니다.
+
+### 방법 B — 직접 터미널 3줄 설치
 터미널(Windows는 **Ubuntu WSL2 터미널**, Mac은 **터미널**)을 열고 아래 3줄만 순서대로 입력하면 설치·빌드·샌드박스 기동·대시보드 실행까지 **원클릭 스크립트**가 한 번에 처리합니다.
 
 ```bash
@@ -71,7 +81,7 @@ bash scripts/quickstart.sh
 ```
 
 > **스크립트가 자동으로 해주는 일**: Python 가상환경(`.venv`) 및 필수 패키지 설치 → 프론트엔드(`dashboard`) 자동 빌드 → Docker 가상 사내망(`victim-nas`, `victim-pc`, `mock-ot-plc`, `backup-vault`) 4대 기동 → 웹 대시보드 API 서버(`http://127.0.0.1:8000`) 실행.  
-> *(설치 환경만 사전 점검하고 싶을 때는 `bash scripts/quickstart.sh --check` 를 먼저 실행해 볼 수 있습니다.)*
+> *(사전 점검은 `--check`, 서버 실행 없이 설치·빌드만 끝내려면 `--setup-only` 옵션을 사용할 수 있습니다.)*
 
 ---
 
@@ -234,6 +244,7 @@ pytest -v tests/test_e2e_immune_system.py
 
 ## 문서 및 라이선스
 
+- 🤖 [**AI 코딩 에이전트 설치·안전 런북 (`AGENTS.md`)**](AGENTS.md)
 - 🩺 [**설치·운영 상태 점검 & 항목별 제어 매뉴얼**](docs/OPERATIONS_GUIDE.ko.md)
 - 💾 [**NAS 없는 환경 대안 보안구역 & 저장소 구매·설치 가이드**](docs/STORAGE_GUIDE.ko.md)
 - 🔐 [보안 정책 및 안전 가드레일 (`SECURITY.md`)](SECURITY.md)

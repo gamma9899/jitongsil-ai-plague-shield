@@ -343,19 +343,51 @@
           <div class="terminal-card">
             <div class="terminal-top">
               <div>
-                <p class="demo-eyebrow" data-i18n="qsEyebrow">3-STEP LOCAL SANDBOX</p>
-                <h3 data-i18n="qsTitle">Run the Full 4-Node Sandbox &amp; Live Dashboard in 60 Seconds</h3>
+                <p class="demo-eyebrow" data-i18n="qsEyebrow">AI AGENT OR 3-LINE TERMINAL</p>
+                <h3 data-i18n="qsTitle">Let Your Coding Agent Install It — Or Run 3 Lines Manually</h3>
               </div>
-              <button id="copy-quickstart-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="qsCopyBtn">
-                Copy Commands
+              <button id="copy-quickstart-btn" type="button" class="btn btn-secondary btn-sm">
+                Copy Prompt
               </button>
             </div>
-            <pre class="terminal-pre" id="quickstart-code">git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git
-cd jitongsil-ai-plague-shield
-bash scripts/quickstart.sh</pre>
-            <p class="terminal-note" data-i18n="qsNote">
-              Requires Docker + Python 3.11+ + Node.js 20+. Runs safely inside the isolated sme-sandbox-net bridge with DRY_RUN=true and LLM_MOCK_MODE=true by default ($0 API cost).
-            </p>
+            <div class="qs-mode-bar" role="tablist" aria-label="Install method">
+              <button
+                id="qs-tab-agent"
+                type="button"
+                class="qs-tab is-active"
+                role="tab"
+                aria-selected="true"
+                data-i18n="qsTabAgent"
+              >
+                Ask Your AI Agent
+              </button>
+              <button
+                id="qs-tab-manual"
+                type="button"
+                class="qs-tab"
+                role="tab"
+                aria-selected="false"
+                data-i18n="qsTabManual"
+              >
+                Manual Terminal (3 Lines)
+              </button>
+            </div>
+            <pre class="terminal-pre is-prompt" id="quickstart-code">Clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git, read AGENTS.md, run bash scripts/quickstart.sh --check and --setup-only inside the isolated Docker sandbox (DRY_RUN=true, $0 mock mode), verify pytest, and start the dashboard on http://127.0.0.1:8000/?lang=en.</pre>
+            <div class="terminal-meta">
+              <p class="terminal-note" id="qs-note">
+                Works with Claude Code, Cursor, Codex, Antigravity, Gemini CLI &amp; Windsurf. Follows auditable AGENTS.md rules instead of blind curl | bash scripts.
+              </p>
+              <a
+                id="qs-agents-link"
+                href="https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/AGENTS.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="terminal-link"
+                data-i18n="qsAgentsLink"
+              >
+                Read AGENTS.md Runbook -&gt;
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -392,6 +424,7 @@ bash scripts/quickstart.sh</pre>
       <div class="container footer-inner">
         <div class="footer-links">
           <a href="https://github.com/gamma9899/jitongsil-ai-plague-shield" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/AGENTS.md" target="_blank" rel="noopener noreferrer">AGENTS.md</a>
           <a href="https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/README.md" target="_blank" rel="noopener noreferrer">README (EN)</a>
           <a href="https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/README.ko.md" target="_blank" rel="noopener noreferrer">README (한국어)</a>
           <a href="https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/docs/OPERATIONS_GUIDE.md" target="_blank" rel="noopener noreferrer">Operations Guide</a>

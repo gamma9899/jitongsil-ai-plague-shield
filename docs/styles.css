@@ -877,6 +877,40 @@ td code {
   color: var(--ink-on-dark);
 }
 
+.qs-mode-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line-dark);
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+
+.qs-tab {
+  border: none;
+  background: transparent;
+  color: var(--ink-on-dark-muted);
+  font-family: var(--font-body);
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.qs-tab:hover {
+  color: var(--ink-on-dark);
+}
+
+.qs-tab.is-active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
 .terminal-pre {
   margin: 0;
   background: #090f1a;
@@ -890,10 +924,40 @@ td code {
   color: #e2e8f0;
 }
 
+.terminal-pre.is-prompt {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #f8fafc;
+  font-size: 0.9rem;
+}
+
+.terminal-meta {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .terminal-note {
-  margin: 14px 0 0 0;
+  margin: 0;
   font-size: 0.86rem;
   color: var(--ink-on-dark-muted);
+  flex: 1 1 320px;
+}
+
+.terminal-link {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent-bright);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.terminal-link:hover {
+  text-decoration: underline;
 }
 
 /* Honest Red-Team */

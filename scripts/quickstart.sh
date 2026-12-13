@@ -5,9 +5,28 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
 CHECK_ONLY=false
-if [[ "${1:-}" == "--check" ]]; then
-    CHECK_ONLY=true
-fi
+SETUP_ONLY=false
+case "${1:-}" in
+    "")
+        ;;
+    --check)
+        CHECK_ONLY=true
+        ;;
+    --setup-only)
+        SETUP_ONLY=true
+        ;;
+    --help|-h)
+        echo "Usage: bash scripts/quickstart.sh [--check | --setup-only | --help]"
+        echo "  (no args)     Check tools, start 4-node sandbox, build UI, and launch dashboard"
+        echo "  --check       Verify Docker/Python/Node prerequisites and Compose config only"
+        echo "  --setup-only  Prepare sandbox, .venv, and frontend bundle cleanly, then exit"
+        exit 0
+        ;;
+    *)
+        echo "[ERROR] Unknown option: ${1}. Use --check, --setup-only, or --help." >&2
+        exit 1
+        ;;
+esac
 
 echo "=== SME Immune System Quickstart ==="
 
@@ -51,6 +70,13 @@ fi
 if [[ ! -f "${ROOT_DIR}/dashboard/dist/index.html" ]]; then
     echo "[STEP 3/4] Building React dashboard..."
     (cd "${ROOT_DIR}/dashboard" && npm install --silent && npm run build)
+fi
+
+if [[ "${SETUP_ONLY}" == "true" ]]; then
+    echo "[OK] Setup complete. Sandbox containers, .venv, and dashboard build are ready."
+    echo "     Verify unit tests: ./.venv/bin/pytest -q tests/test_unit_core.py"
+    echo "     Start dashboard:   PYTHONPATH=\"${ROOT_DIR}:${ROOT_DIR}/core-agents:${ROOT_DIR}/endpoint-daemon\" ./.venv/bin/uvicorn api:app --app-dir \"${ROOT_DIR}/core-agents\" --host 127.0.0.1 --port 8000"
+    exit 0
 fi
 
 # 7. Launch unified FastAPI + Dashboard on localhost:8000
