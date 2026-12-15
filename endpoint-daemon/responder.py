@@ -32,6 +32,29 @@ PROTECTED_PROCESS_NAMES = frozenset(
 )
 
 
+UNTRUSTED_EXEC_PREFIXES = (
+    "/tmp/",
+    "/var/tmp/",
+    "/dev/shm/",
+    "/run/shm/",
+    "/run/user/",
+    "/home/",
+    "/root/",
+    "/mnt/",
+    "/srv/",
+)
+
+
+def is_untrusted_executable(exe_path: str) -> bool:
+    """Return True if an executable runs from a writable/ephemeral path or deleted binary."""
+    if not exe_path:
+        return False
+    if exe_path.endswith(" (deleted)"):
+        return True
+    normalized = os.path.normpath(exe_path)
+    return any(normalized.startswith(prefix) for prefix in UNTRUSTED_EXEC_PREFIXES)
+
+
 def _daemon_ancestor_pids() -> Set[int]:
     """Return PIDs of the current process and all its ancestors back to PID 1."""
     ancestors: Set[int] = {1, os.getpid(), os.getppid()}
@@ -52,6 +75,8 @@ class ProcessInfo:
     name: str
     cmdline: str
     confidence: str = "none"
+    exe: str = ""
+    is_untrusted_path: bool = False
 
 
 class AutomatedResponder:
@@ -159,14 +184,14 @@ class AutomatedResponder:
 
 
 def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> ProcessInfo:
-    """Identify the likely writer/reader process using open_files and cmdline heuristics."""
+    """Identify the likely writer/reader process using open_files, exe, and cmdline heuristics."""
     ancestor_pids = _daemon_ancestor_pids()
     target_str = str(target_path.resolve())
     target_dir = str(target_path.resolve().parent)
 
     best_candidate: Optional[ProcessInfo] = None
 
-    for proc in psutil.process_iter(attrs=["pid", "name", "cmdline", "status"]):
+    for proc in psutil.process_iter(attrs=["pid", "name", "cmdline", "status", "exe"]):
         try:
             pid = proc.info["pid"]
             if pid in ancestor_pids or pid <= 1:
@@ -177,9 +202,11 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
             name = (proc.info.get("name") or "unknown").lower()
             cmdline_list = proc.info.get("cmdline") or []
             cmdline = " ".join(cmdline_list)
+            exe = proc.info.get("exe") or ""
+            untrusted_path = is_untrusted_executable(exe)
 
-            # Skip ONLY critical infra daemons (bash/sh scripts ARE evaluated!)
-            if name in PROTECTED_PROCESS_NAMES:
+            # Skip ONLY legitimate critical infra daemons (spoofing from /tmp is NOT skipped)
+            if name in PROTECTED_PROCESS_NAMES and not untrusted_path:
                 continue
 
             # 1. Exact open-file handle match (highest confidence)
@@ -187,7 +214,12 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
                 for open_file in proc.open_files():
                     if open_file.path == target_str or open_file.path.startswith(target_dir):
                         return ProcessInfo(
-                            pid=pid, name=name, cmdline=cmdline, confidence="open_file"
+                            pid=pid,
+                            name=name,
+                            cmdline=cmdline,
+                            confidence="open_file",
+                            exe=exe,
+                            is_untrusted_path=untrusted_path,
                         )
             except (psutil.AccessDenied, psutil.NoSuchProcess):
                 pass
@@ -200,13 +232,23 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
                 or "mock_ai_spy" in cmdline
             ):
                 return ProcessInfo(
-                    pid=pid, name=name, cmdline=cmdline, confidence="cmdline"
+                    pid=pid,
+                    name=name,
+                    cmdline=cmdline,
+                    confidence="cmdline",
+                    exe=exe,
+                    is_untrusted_path=untrusted_path,
                 )
 
-            # 3. Fallback candidate: active non-whitelisted script/binary
-            if name not in allowed_processes and best_candidate is None:
+            # 3. Fallback candidate: active non-whitelisted or untrusted-path script/binary
+            if (name not in allowed_processes or untrusted_path) and best_candidate is None:
                 best_candidate = ProcessInfo(
-                    pid=pid, name=name, cmdline=cmdline, confidence="fallback"
+                    pid=pid,
+                    name=name,
+                    cmdline=cmdline,
+                    confidence="fallback",
+                    exe=exe,
+                    is_untrusted_path=untrusted_path,
                 )
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue

@@ -92,17 +92,26 @@ def build_iptables_block_args(
     return args
 
 
+def build_iptables_ip_lockdown_args(remote_ip: str) -> List[str]:
+    """Build argument vector to block ALL outbound protocols and ports to a remote IP."""
+    clean_ip, _ = _validate_ip_port(remote_ip, None)
+    return ["iptables", "-I", "OUTPUT", "1", "-d", clean_ip, "-j", "DROP"]
+
+
 def apply_sandbox_egress_block(
     remote_ip: str,
     remote_port: Optional[int] = None,
     *,
     container: str = "sme-victim-pc",
     dry_run: bool = True,
+    block_entire_ip: bool = True,
 ) -> Dict[str, Any]:
     """Enforce real iptables OUTPUT DROP rule inside sandbox endpoint container."""
-    clean_ip, clean_port = _validate_ip_port(remote_ip, remote_port)
+    clean_ip, clean_port = _validate_ip_port(
+        remote_ip, None if block_entire_ip else remote_port
+    )
     rule_spec = ["-d", clean_ip]
-    if clean_port is not None:
+    if clean_port is not None and not block_entire_ip:
         rule_spec.extend(["-p", "tcp", "--dport", str(clean_port)])
     rule_spec.extend(["-j", "DROP"])
 
@@ -347,11 +356,50 @@ def analyze_egress_observations(
                 )
             )
         elif not is_allowed:
-            verdict = "unknown_egress"
-            detail_ko = (
-                f"허용 목록에 없는 외부 목적지({remote_ip}:{remote_port}) 아웃바운드 통신 감지 "
-                f"({bytes_sent} bytes)"
-            )
+            is_dns_tunnel = remote_port == 53 and bytes_sent >= 4096
+            is_bulk_single = bytes_sent >= 100_000
+            if is_dns_tunnel:
+                verdict = "dns_tunnel_egress"
+                detail_ko = (
+                    f"비인가 외부 DNS 터널링 의심({remote_ip}:{remote_port}, "
+                    f"{bytes_sent} bytes)"
+                )
+                folder_tier = TierLevel.TIER_1_CRITICAL
+                risk_score = 90
+                stage = ResponseStage.STAGE_2_KILL
+                challenge_required = False
+                smb_quarantined = True
+                action_taken = (
+                    f"비인가 DNS 터널링 탐지({remote_ip}:53, {bytes_sent} bytes) -> 즉시 차단"
+                )
+            elif is_bulk_single:
+                verdict = "bulk_single_shot_egress"
+                detail_ko = (
+                    f"비인가 단발 대용량 외부 반출 감지({remote_ip}:{remote_port}, "
+                    f"{bytes_sent} bytes)"
+                )
+                folder_tier = TierLevel.TIER_1_CRITICAL
+                risk_score = 88
+                stage = ResponseStage.STAGE_2_KILL
+                challenge_required = False
+                smb_quarantined = True
+                action_taken = (
+                    f"단발 대용량 외부 유출 탐지({remote_ip}:{remote_port}, {bytes_sent} bytes) -> 즉시 차단"
+                )
+            else:
+                verdict = "unknown_egress"
+                detail_ko = (
+                    f"허용 목록에 없는 외부 목적지({remote_ip}:{remote_port}) 아웃바운드 통신 감지 "
+                    f"({bytes_sent} bytes)"
+                )
+                folder_tier = TierLevel.TIER_2_IMPORTANT
+                risk_score = 75
+                stage = ResponseStage.STAGE_1_PAUSE
+                challenge_required = True
+                smb_quarantined = False
+                action_taken = (
+                    f"미승인 외부 반출 의심({remote_ip}:{remote_port}) -> 위병소 확인 대기"
+                )
             observations.append(
                 EgressObservation(
                     host=host,
@@ -371,7 +419,7 @@ def analyze_egress_observations(
                 AnomalyEvent(
                     host=host,
                     target_path=f"{remote_ip}:{remote_port}",
-                    folder_tier=TierLevel.TIER_2_IMPORTANT,
+                    folder_tier=folder_tier,
                     signals=[AnomalySignalType.EGRESS_BEACON_ANOMALY],
                     process_pid=pid,
                     process_name=proc_name,
@@ -380,12 +428,13 @@ def analyze_egress_observations(
                     modified_file_count=max(1, len(timestamps)),
                     window_seconds=0.0,
                     canary_triggered=False,
-                    challenge_required=True,
-                    risk_score=75,
-                    stage=ResponseStage.STAGE_1_PAUSE,
-                    action_taken=f"미승인 외부 반출 의심({remote_ip}:{remote_port}) -> 위병소 확인 대기",
+                    challenge_required=challenge_required,
+                    risk_score=risk_score,
+                    stage=stage,
+                    action_taken=action_taken,
                     dry_run=False,
                     recoverable_files=[],
+                    smb_session_quarantined=smb_quarantined,
                 )
             )
         else:

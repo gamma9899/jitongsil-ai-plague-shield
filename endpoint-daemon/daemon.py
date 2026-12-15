@@ -38,7 +38,11 @@ from entropy import (  # noqa: E402
     calculate_shannon_entropy,
 )
 from kernel_watcher import detect_watcher_backend, inspect_process_lineage  # noqa: E402
-from responder import AutomatedResponder, identify_suspect_process  # noqa: E402
+from responder import (  # noqa: E402
+    AutomatedResponder,
+    identify_suspect_process,
+    is_untrusted_executable,
+)
 from shared.schemas import (  # noqa: E402
     AnomalyEvent,
     AnomalySignalType,
@@ -61,6 +65,8 @@ HIGH_ENTROPY_THRESHOLD = 7.5
 VELOCITY_WINDOW_SECONDS = 5.0
 MASS_READ_WINDOW_SECONDS = 10.0
 MASS_READ_FILE_THRESHOLD = 5
+SLOW_READ_WINDOW_SECONDS = 120.0
+SLOW_READ_FILE_THRESHOLD = 8
 SUSPICIOUS_READ_PROCESSES = frozenset(
     {
         "python",
@@ -107,10 +113,27 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         self.recent_writes: Dict[str, Deque[Tuple[float, Path, float]]] = {}
         # Sliding window of recent read/open events per folder: deque of (ts, path)
         self.recent_reads: Dict[str, Deque[Tuple[float, Path]]] = {}
+        # Longer sliding window for slow-drip exfiltration across larger intervals
+        self.slow_reads: Dict[str, Deque[Tuple[float, Path]]] = {}
         self.handled_pids: set[int] = set()
         self.emitted_events: List[AnomalyEvent] = []
         self._suppress_until: float = 0.0
         self._ignore_open_until: Dict[str, float] = {}
+
+    @staticmethod
+    def _is_trusted_process(proc_info, allowed_procs: set[str]) -> bool:
+        if proc_info.name == "unknown" or proc_info.name not in allowed_procs:
+            return False
+        if getattr(proc_info, "is_untrusted_path", False):
+            return False
+        exe = getattr(proc_info, "exe", "") or ""
+        if exe:
+            if is_untrusted_executable(exe):
+                return False
+            exe_base = os.path.basename(exe.removesuffix(" (deleted)")).lower()
+            if exe_base and exe_base not in allowed_procs and exe_base != proc_info.name:
+                return False
+        return True
 
     def _folder_key_for(self, path: Path) -> str:
         try:
@@ -125,16 +148,22 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             return ft.tier, ft.monitoring_sensitivity
         return TierLevel.TIER_3_GENERAL, MonitoringSensitivity.NORMAL
 
-    def _safe_read_entropy(self, path: Path) -> float:
+    def _safe_read_sample(self, path: Path) -> Tuple[float, bytes, int]:
         try:
             if path.is_file():
                 resolved_key = str(path.resolve())
                 self._ignore_open_until[resolved_key] = time.time() + 0.6
+                size_bytes = int(path.stat().st_size)
                 with path.open("rb") as handle:
-                    return calculate_shannon_entropy(handle.read(65536))
+                    sample = handle.read(65536)
+                return calculate_shannon_entropy(sample), sample[:16], size_bytes
         except OSError:
             pass
-        return 0.0
+        return 0.0, b"", 0
+
+    def _safe_read_entropy(self, path: Path) -> float:
+        entropy, _, _ = self._safe_read_sample(path)
+        return entropy
 
     def _record_event(self, event: AnomalyEvent) -> None:
         self.emitted_events.append(event)
@@ -194,6 +223,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
                 action_taken=f"{pause_note}; 위병소 수하(암구호 확인) 대기 중",
                 dry_run=self.responder.dry_run,
                 recoverable_files=[],
+                smb_session_quarantined=(proc_info.pid is None),
             )
             self._record_event(event)
             return
@@ -216,8 +246,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             if (
                 proc_info.confidence in ("open_file", "cmdline")
                 and proc_info.pid is not None
-                and proc_info.name not in allowed_procs
-                and proc_info.name in SUSPICIOUS_READ_PROCESSES
+                and not self._is_trusted_process(proc_info, allowed_procs)
             ):
                 if proc_info.pid in self.handled_pids:
                     return
@@ -257,8 +286,16 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         while read_window and (now - read_window[0][0]) > MASS_READ_WINDOW_SECONDS:
             read_window.popleft()
 
+        slow_window = self.slow_reads.setdefault(folder_key, deque())
+        slow_window.append((now, target_path))
+        while slow_window and (now - slow_window[0][0]) > SLOW_READ_WINDOW_SECONDS:
+            slow_window.popleft()
+
         unique_read_files = {p for _, p in read_window}
-        if len(unique_read_files) < MASS_READ_FILE_THRESHOLD:
+        unique_slow_files = {p for _, p in slow_window}
+        fast_mass_read = len(unique_read_files) >= MASS_READ_FILE_THRESHOLD
+        slow_mass_read = len(unique_slow_files) >= SLOW_READ_FILE_THRESHOLD
+        if not fast_mass_read and not slow_mass_read:
             return
 
         proc_info = identify_suspect_process(target_path, allowed_procs)
@@ -270,8 +307,18 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             self.handled_pids.add(proc_info.pid)
 
         signals = [AnomalySignalType.MASS_READ_EXFILTRATION]
-        if proc_info.name != "unknown" and proc_info.name not in allowed_procs:
+        if proc_info.name != "unknown" and not self._is_trusted_process(proc_info, allowed_procs):
             signals.append(AnomalySignalType.PROCESS_FOLDER_MISMATCH)
+
+        use_slow = slow_mass_read and not fast_mass_read
+        active_window = slow_window if use_slow else read_window
+        read_count = len(unique_slow_files) if use_slow else len(unique_read_files)
+        smb_quarantined = proc_info.pid is None
+        action_suffix = "대량 읽기 반출 의심 — 위병소 암구호 수하 발동"
+        if use_slow:
+            action_suffix = "저속 분산 대량 읽기(slow-drip) 의심 — 위병소 암구호 수하 발동"
+        if smb_quarantined:
+            action_suffix = f"{action_suffix}; 단명 프로세스 SMB 세션 차단 격리"
 
         event = AnomalyEvent(
             host=self.host_name,
@@ -281,19 +328,21 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             process_pid=proc_info.pid,
             process_name=proc_info.name,
             process_cmdline=proc_info.cmdline,
-            modified_file_count=len(unique_read_files),
-            window_seconds=round(now - read_window[0][0], 2) if read_window else 0.0,
+            modified_file_count=read_count,
+            window_seconds=round(now - active_window[0][0], 2) if active_window else 0.0,
             cold_file_age_days=baseline.age_days if baseline else None,
             canary_triggered=False,
             challenge_required=True,
             risk_score=85,
             stage=ResponseStage.STAGE_1_PAUSE,
-            action_taken=f"{pause_note}; 대량 읽기 반출 의심 — 위병소 암구호 수하 발동",
+            action_taken=f"{pause_note}; {action_suffix}",
             dry_run=self.responder.dry_run,
             recoverable_files=[],
+            smb_session_quarantined=smb_quarantined,
         )
         self._record_event(event)
         read_window.clear()
+        slow_window.clear()
 
     def _evaluate_path(
         self,
@@ -307,20 +356,27 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             return
 
         canary_hit = canary_renamed or self.cow_manager.is_canary(target_path)
-        if deleted and not canary_hit:
+        folder_key = self._folder_key_for(target_path)
+        tier, sensitivity = self._tier_info(folder_key)
+        allowed_procs = DEFAULT_FOLDER_AFFINITY.get(folder_key, set())
+        baseline = self.cow_manager.lookup_baseline(target_path)
+
+        tier1_deleted = bool(
+            deleted and baseline is not None and sensitivity == MonitoringSensitivity.MAXIMUM
+        )
+        if deleted and not canary_hit and not tier1_deleted:
             return
         if not deleted and not target_path.exists() and not canary_hit:
             return
 
-        folder_key = self._folder_key_for(target_path)
-        tier, sensitivity = self._tier_info(folder_key)
-        allowed_procs = DEFAULT_FOLDER_AFFINITY.get(folder_key, set())
-
         signals: List[AnomalySignalType] = []
         risk_score = 0
 
-        # Compute entropy early so low-entropy accidental canary touch stays at Stage 1 Pause
-        entropy = 0.0 if deleted else self._safe_read_entropy(target_path)
+        # Compute entropy, magic header, and size early so accidental canary touch stays at Stage 1
+        if deleted:
+            entropy, cur_header, cur_size = 0.0, b"", 0
+        else:
+            entropy, cur_header, cur_size = self._safe_read_sample(target_path)
 
         # Signal 4: Hidden Canary decoy tamper (Pause on low-entropy touch, Kill on delete/rename/high-entropy)
         canary_high_confidence = False
@@ -338,32 +394,68 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
                 risk_score += 55
 
         # Signal 1: Cold File tamper (>= 180 days untouched)
-        baseline = self.cow_manager.lookup_baseline(target_path)
         cold_age: Optional[int] = None
         if baseline and baseline.age_days >= COLD_FILE_THRESHOLD_DAYS:
             cold_age = baseline.age_days
             signals.append(AnomalySignalType.COLD_FILE_TAMPER)
             risk_score += 40 if sensitivity == MonitoringSensitivity.MAXIMUM else 25
 
-        # Signal 3: Velocity + Shannon Entropy spike
+        # Structural destructive tamper (Base64/Hex/XOR, zero-fill/truncation, magic-header mutation, Tier 1 deletion)
+        structural_tamper = False
+        safe_canary_touch = (
+            canary_hit and not canary_high_confidence and entropy < HIGH_ENTROPY_THRESHOLD
+        )
+        if baseline is not None and not safe_canary_touch:
+            zero_or_collapse = baseline.size_bytes >= 64 and (
+                cur_size == 0 or (entropy < 0.25 and baseline.entropy >= 1.5)
+            )
+            header_mutated_with_delta = bool(
+                baseline.header_bytes
+                and len(cur_header) >= 4
+                and cur_header[:8] != baseline.header_bytes[:8]
+                and abs(entropy - baseline.entropy) >= 0.8
+            )
+            binary_magic_destroyed = bool(
+                sensitivity == MonitoringSensitivity.MAXIMUM
+                and baseline.header_bytes[:4] in (b"AC10", b"%PDF", b"PK\x03\x04", b"SQLi")
+                and len(cur_header) >= 4
+                and cur_header[:4] != baseline.header_bytes[:4]
+            )
+            if (
+                tier1_deleted
+                or zero_or_collapse
+                or header_mutated_with_delta
+                or binary_magic_destroyed
+            ):
+                structural_tamper = True
+
+        # Signal 3: Velocity + Shannon Entropy / Structural Tamper Spike
         window = self.recent_writes.setdefault(folder_key, deque())
         window.append((now, target_path, entropy))
         while window and (now - window[0][0]) > VELOCITY_WINDOW_SECONDS:
             window.popleft()
 
         unique_files = {p for _, p, _ in window}
-        if entropy >= HIGH_ENTROPY_THRESHOLD:
+        bulk_low_entropy_write = (
+            len(unique_files) >= 3 and sensitivity == MonitoringSensitivity.MAXIMUM
+        )
+        if entropy >= HIGH_ENTROPY_THRESHOLD or structural_tamper or bulk_low_entropy_write:
             signals.append(AnomalySignalType.VELOCITY_ENTROPY_SPIKE)
-            risk_score += 45 if sensitivity == MonitoringSensitivity.MAXIMUM else 30
+            if tier1_deleted:
+                risk_score += 80
+            elif structural_tamper:
+                risk_score += 60 if sensitivity == MonitoringSensitivity.MAXIMUM else 40
+            else:
+                risk_score += 45 if sensitivity == MonitoringSensitivity.MAXIMUM else 30
             if len(unique_files) >= 2:
                 risk_score += 20
 
         if not signals:
             return
 
-        # Signal 2: Process-Folder affinity mismatch
+        # Signal 2: Process-Folder affinity mismatch (including untrusted binary path / prctl spoofing)
         proc_info = identify_suspect_process(target_path, allowed_procs)
-        if proc_info.name != "unknown" and proc_info.name not in allowed_procs:
+        if proc_info.name != "unknown" and not self._is_trusted_process(proc_info, allowed_procs):
             signals.append(AnomalySignalType.PROCESS_FOLDER_MISMATCH)
             risk_score += 25
 
@@ -413,6 +505,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
                 action_taken=action_desc,
                 dry_run=self.responder.dry_run,
                 recoverable_files=recovered,
+                smb_session_quarantined=(proc_info.pid is None),
             )
             self._record_event(event)
             window.clear()

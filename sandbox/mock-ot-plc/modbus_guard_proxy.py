@@ -64,7 +64,7 @@ def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
     peer_ip, _peer_port = addr
     try:
         conn.settimeout(3.0)
-        data = conn.recv(1024)
+        data = conn.recv(4096)
         if not data:
             return
 
@@ -81,24 +81,81 @@ def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
             )
             return
 
-        tx_id, proto_id, _length, unit_id, func_code = struct.unpack(">HHHBB", data[:8])
-        if proto_id != 0:
-            _log_decision(
-                {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "allowed": False,
-                    "source_ip": peer_ip,
-                    "func_code": f"0x{func_code:02x}",
-                    "func_name": f"invalid_proto_{proto_id}",
-                    "reason": f"Invalid Modbus proto_id={proto_id} blocked",
-                }
-            )
-            return
-
-        is_read = func_code in PASSIVE_READ_FCODES
+        validated_frames: list[tuple[int, int, int, int, bytes]] = []
+        offset = 0
+        total_len = len(data)
         is_authorized_hmi = peer_ip in ALLOWED_WRITE_IPS
 
-        if is_read or is_authorized_hmi:
+        # Validate every pipelined MBAP frame BEFORE forwarding anything to PLC
+        while offset < total_len:
+            if total_len - offset < 8:
+                _log_decision(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "allowed": False,
+                        "source_ip": peer_ip,
+                        "func_code": "0x00",
+                        "func_name": "truncated_tail",
+                        "reason": "Truncated trailing Modbus TCP bytes blocked before PLC",
+                    }
+                )
+                return
+
+            tx_id, proto_id, length, unit_id, func_code = struct.unpack(
+                ">HHHBB", data[offset : offset + 8]
+            )
+            if proto_id != 0:
+                _log_decision(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "allowed": False,
+                        "source_ip": peer_ip,
+                        "func_code": f"0x{func_code:02x}",
+                        "func_name": f"invalid_proto_{proto_id}",
+                        "reason": f"Invalid Modbus proto_id={proto_id} blocked",
+                    }
+                )
+                return
+
+            frame_end = offset + 6 + length
+            if length < 2 or length > 254 or frame_end > total_len:
+                _log_decision(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "allowed": False,
+                        "source_ip": peer_ip,
+                        "func_code": f"0x{func_code:02x}",
+                        "func_name": f"malformed_length_{length}",
+                        "reason": f"Malformed MBAP length={length} (total={total_len}) blocked before PLC",
+                    }
+                )
+                return
+
+            is_read = func_code in PASSIVE_READ_FCODES
+            if not (is_read or is_authorized_hmi):
+                fname = WRITE_FCODE_NAMES.get(func_code, f"Restricted FC 0x{func_code:02x}")
+                print(
+                    f"[modbus-guard-proxy] BLOCKED Modbus write/control ({fname}, fc=0x{func_code:02x}, "
+                    f"offset={offset}) from {peer_ip}",
+                    flush=True,
+                )
+                _log_decision(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "allowed": False,
+                        "source_ip": peer_ip,
+                        "func_code": f"0x{func_code:02x}",
+                        "func_name": fname,
+                        "reason": f"Blocked non-passive Modbus write ({fname}, frame offset {offset}) from {peer_ip}",
+                    }
+                )
+                conn.sendall(_build_exception(tx_id, unit_id, func_code))
+                return
+
+            validated_frames.append((tx_id, unit_id, func_code, is_read, data[offset:frame_end]))
+            offset = frame_end
+
+        for _tx_id, _unit_id, func_code, is_read, frame_bytes in validated_frames:
             _log_decision(
                 {
                     "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -106,33 +163,14 @@ def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
                     "source_ip": peer_ip,
                     "func_code": f"0x{func_code:02x}",
                     "func_name": f"Passive Read (0x{func_code:02x})" if is_read else "Authorized HMI",
-                    "reason": "Forwarded to protected PLC core",
+                    "reason": "Forwarded validated frame to protected PLC core",
                 }
             )
             with socket.create_connection((PLC_HOST, PLC_PORT), timeout=2.5) as upstream:
-                upstream.sendall(data)
+                upstream.sendall(frame_bytes)
                 resp = upstream.recv(1024)
                 if resp:
                     conn.sendall(resp)
-            return
-
-        fname = WRITE_FCODE_NAMES.get(func_code, f"Restricted FC 0x{func_code:02x}")
-        print(
-            f"[modbus-guard-proxy] BLOCKED Modbus write/control ({fname}, fc=0x{func_code:02x}) "
-            f"from {peer_ip}",
-            flush=True,
-        )
-        _log_decision(
-            {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "allowed": False,
-                "source_ip": peer_ip,
-                "func_code": f"0x{func_code:02x}",
-                "func_name": fname,
-                "reason": f"Blocked non-passive Modbus write ({fname}) from {peer_ip}",
-            }
-        )
-        conn.sendall(_build_exception(tx_id, unit_id, func_code))
     except (socket.timeout, OSError):
         pass
     finally:

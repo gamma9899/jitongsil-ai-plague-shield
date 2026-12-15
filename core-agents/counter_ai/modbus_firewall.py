@@ -64,79 +64,159 @@ def build_modbus_exception_frame(
     return mbap + pdu
 
 
+def inspect_modbus_stream(
+    data: bytes,
+    source_ip: str,
+    allowed_write_ips: Optional[Set[str]] = None,
+) -> List[ModbusInspectionResult]:
+    """Parse every MBAP frame in a TCP buffer sequentially and inspect each frame."""
+    if len(data) < 8:
+        return [
+            ModbusInspectionResult(
+                allowed=False,
+                is_valid_modbus=False,
+                tx_id=0,
+                unit_id=0,
+                func_code=0,
+                func_name="truncated_probe",
+                source_ip=source_ip,
+                reason="Non-Modbus or truncated frame blocked before reaching PLC",
+                exception_frame=None,
+            )
+        ]
+
+    results: List[ModbusInspectionResult] = []
+    offset = 0
+    total_len = len(data)
+
+    while offset < total_len:
+        if total_len - offset < 8:
+            results.append(
+                ModbusInspectionResult(
+                    allowed=False,
+                    is_valid_modbus=False,
+                    tx_id=0,
+                    unit_id=0,
+                    func_code=0,
+                    func_name="truncated_tail",
+                    source_ip=source_ip,
+                    reason="Trailing truncated Modbus TCP bytes blocked before reaching PLC",
+                    exception_frame=None,
+                )
+            )
+            break
+
+        tx_id, proto_id, length, unit_id, func_code = struct.unpack(
+            ">HHHBB", data[offset : offset + 8]
+        )
+        if proto_id != 0:
+            results.append(
+                ModbusInspectionResult(
+                    allowed=False,
+                    is_valid_modbus=False,
+                    tx_id=tx_id,
+                    unit_id=unit_id,
+                    func_code=func_code,
+                    func_name=f"invalid_proto_{proto_id}",
+                    source_ip=source_ip,
+                    reason=f"Invalid Modbus protocol ID {proto_id} rejected",
+                    exception_frame=None,
+                )
+            )
+            break
+
+        if length < 2 or length > 254 or offset + 6 + length > total_len:
+            results.append(
+                ModbusInspectionResult(
+                    allowed=False,
+                    is_valid_modbus=False,
+                    tx_id=tx_id,
+                    unit_id=unit_id,
+                    func_code=func_code,
+                    func_name=f"invalid_length_{length}",
+                    source_ip=source_ip,
+                    reason=f"Malformed Modbus MBAP length={length} (total={total_len}) rejected",
+                    exception_frame=None,
+                )
+            )
+            break
+
+        if func_code in PASSIVE_READ_FCODES:
+            results.append(
+                ModbusInspectionResult(
+                    allowed=True,
+                    is_valid_modbus=True,
+                    tx_id=tx_id,
+                    unit_id=unit_id,
+                    func_code=func_code,
+                    func_name=f"Read/Passive (0x{func_code:02x})",
+                    source_ip=source_ip,
+                    reason="Read-only passive Modbus function permitted",
+                    exception_frame=None,
+                )
+            )
+        elif allowed_write_ips and source_ip in allowed_write_ips:
+            fname = DANGEROUS_WRITE_FCODES.get(func_code, f"FC 0x{func_code:02x}")
+            results.append(
+                ModbusInspectionResult(
+                    allowed=True,
+                    is_valid_modbus=True,
+                    tx_id=tx_id,
+                    unit_id=unit_id,
+                    func_code=func_code,
+                    func_name=fname,
+                    source_ip=source_ip,
+                    reason=f"Authorized HMI IP {source_ip} permitted",
+                    exception_frame=None,
+                )
+            )
+        else:
+            fname = DANGEROUS_WRITE_FCODES.get(func_code, f"Restricted Function 0x{func_code:02x}")
+            exc_frame = build_modbus_exception_frame(tx_id, unit_id, func_code, exception_code=0x01)
+            results.append(
+                ModbusInspectionResult(
+                    allowed=False,
+                    is_valid_modbus=True,
+                    tx_id=tx_id,
+                    unit_id=unit_id,
+                    func_code=func_code,
+                    func_name=fname,
+                    source_ip=source_ip,
+                    reason=f"Blocked non-passive Modbus write/control ({fname}, 0x{func_code:02x}) from {source_ip}",
+                    exception_frame=exc_frame,
+                )
+            )
+
+        offset += 6 + length
+
+    return results
+
+
 def inspect_modbus_frame(
     data: bytes,
     source_ip: str,
     allowed_write_ips: Optional[Set[str]] = None,
 ) -> ModbusInspectionResult:
-    """Inspect a raw Modbus TCP MBAP+PDU frame and block unauthorized writes."""
-    if len(data) < 8:
-        return ModbusInspectionResult(
-            allowed=False,
-            is_valid_modbus=False,
-            tx_id=0,
-            unit_id=0,
-            func_code=0,
-            func_name="truncated_probe",
-            source_ip=source_ip,
-            reason="Non-Modbus or truncated frame blocked before reaching PLC",
-            exception_frame=None,
-        )
+    """Inspect a raw Modbus TCP buffer (including multi-frame pipelining) and reject any unsafe frame."""
+    results = inspect_modbus_stream(data, source_ip, allowed_write_ips=allowed_write_ips)
+    if len(results) == 1:
+        return results[0]
 
-    tx_id, proto_id, _length, unit_id, func_code = struct.unpack(">HHHBB", data[:8])
-    if proto_id != 0:
-        return ModbusInspectionResult(
-            allowed=False,
-            is_valid_modbus=False,
-            tx_id=tx_id,
-            unit_id=unit_id,
-            func_code=func_code,
-            func_name=f"invalid_proto_{proto_id}",
-            source_ip=source_ip,
-            reason=f"Invalid Modbus protocol ID {proto_id} rejected",
-            exception_frame=None,
-        )
+    for res in results:
+        if not res.allowed:
+            return ModbusInspectionResult(
+                allowed=False,
+                is_valid_modbus=res.is_valid_modbus,
+                tx_id=res.tx_id,
+                unit_id=res.unit_id,
+                func_code=res.func_code,
+                func_name=res.func_name,
+                source_ip=source_ip,
+                reason=f"Blocked pipelined/smuggled Modbus stream ({len(results)} frames): {res.reason}",
+                exception_frame=res.exception_frame,
+            )
 
-    if func_code in PASSIVE_READ_FCODES:
-        return ModbusInspectionResult(
-            allowed=True,
-            is_valid_modbus=True,
-            tx_id=tx_id,
-            unit_id=unit_id,
-            func_code=func_code,
-            func_name=f"Read/Passive (0x{func_code:02x})",
-            source_ip=source_ip,
-            reason="Read-only passive Modbus function permitted",
-            exception_frame=None,
-        )
-
-    if allowed_write_ips and source_ip in allowed_write_ips:
-        fname = DANGEROUS_WRITE_FCODES.get(func_code, f"FC 0x{func_code:02x}")
-        return ModbusInspectionResult(
-            allowed=True,
-            is_valid_modbus=True,
-            tx_id=tx_id,
-            unit_id=unit_id,
-            func_code=func_code,
-            func_name=fname,
-            source_ip=source_ip,
-            reason=f"Authorized HMI IP {source_ip} permitted",
-            exception_frame=None,
-        )
-
-    fname = DANGEROUS_WRITE_FCODES.get(func_code, f"Restricted Function 0x{func_code:02x}")
-    exc_frame = build_modbus_exception_frame(tx_id, unit_id, func_code, exception_code=0x01)
-    return ModbusInspectionResult(
-        allowed=False,
-        is_valid_modbus=True,
-        tx_id=tx_id,
-        unit_id=unit_id,
-        func_code=func_code,
-        func_name=fname,
-        source_ip=source_ip,
-        reason=f"Blocked non-passive Modbus write/control ({fname}, 0x{func_code:02x}) from {source_ip}",
-        exception_frame=exc_frame,
-    )
+    return results[0]
 
 
 def build_modbus_block_event(

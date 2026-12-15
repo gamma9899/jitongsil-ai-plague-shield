@@ -13,6 +13,7 @@ from counter_ai.egress_monitor import (
     analyze_egress_observations,
     apply_sandbox_egress_block,
     build_iptables_block_args,
+    build_iptables_ip_lockdown_args,
     compute_beacon_cv,
     inspect_sandbox_egress_posture,
     list_sandbox_egress_blocks,
@@ -25,6 +26,7 @@ from counter_ai.modbus_firewall import (
     build_modbus_block_event,
     build_modbus_exception_frame,
     inspect_modbus_frame,
+    inspect_modbus_stream,
     parse_modbus_guard_logs,
 )
 from counter_ai.patrol_scheduler import AutonomousPatrolScheduler
@@ -68,6 +70,8 @@ __all__ = [
     "apply_sandbox_egress_block",
     "build_honey_credential_event",
     "build_iptables_block_args",
+    "build_iptables_ip_lockdown_args",
+    "inspect_modbus_stream",
     "build_modbus_block_event",
     "build_modbus_exception_frame",
     "check_live_nas_honey_credential_hits",

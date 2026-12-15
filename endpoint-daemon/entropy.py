@@ -33,6 +33,7 @@ class FileBaseline:
     sha256: str
     entropy: float
     shadow_path: Optional[Path] = None
+    header_bytes: bytes = b""
 
 
 def calculate_shannon_entropy(data: bytes) -> float:
@@ -156,9 +157,15 @@ class CoWShadowManager:
                     shadow_path: Optional[Path] = None
                     ent = 0.0
                     digest = ""
+                    header_bytes = b""
 
                     if is_tier1 and st.st_size <= max_shadow_file_bytes:
                         ent, digest = file_entropy_and_hash(fpath)
+                        try:
+                            with fpath.open("rb") as handle:
+                                header_bytes = handle.read(16)
+                        except OSError:
+                            header_bytes = b""
                         rel = fpath.relative_to(self.watch_root)
                         shadow_path = self.shadow_root / rel
                         shadow_path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,9 +174,12 @@ class CoWShadowManager:
                     else:
                         try:
                             with fpath.open("rb") as handle:
-                                ent = calculate_shannon_entropy(handle.read(ENTROPY_SAMPLE_BYTES))
+                                sample = handle.read(ENTROPY_SAMPLE_BYTES)
+                                header_bytes = sample[:16]
+                                ent = calculate_shannon_entropy(sample)
                         except OSError:
                             ent = 0.0
+                            header_bytes = b""
 
                     self.baselines[str(fpath)] = FileBaseline(
                         path=fpath,
@@ -179,6 +189,7 @@ class CoWShadowManager:
                         sha256=digest,
                         entropy=ent,
                         shadow_path=shadow_path,
+                        header_bytes=header_bytes,
                     )
                     indexed += 1
 

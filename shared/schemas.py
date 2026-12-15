@@ -489,6 +489,8 @@ class EgressObservation(BaseModel):
         "unknown_egress",
         "c2_beacon_suspected",
         "jittered_c2_suspected",
+        "dns_tunnel_egress",
+        "bulk_single_shot_egress",
     ] = Field(default="allowed")
     detail_ko: str = Field(default="")
 
