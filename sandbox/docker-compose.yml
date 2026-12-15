@@ -27,6 +27,8 @@ services:
       context: ./victim-pc
     container_name: sme-victim-pc
     hostname: victim-pc
+    cap_add:
+      - NET_ADMIN
     depends_on:
       victim-nas:
         condition: service_healthy

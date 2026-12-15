@@ -99,6 +99,11 @@ class AnomalySignalType(str, Enum):
     TIER1_SCRIPT_READ = "tier1_script_read"
     PERSISTENCE_ANCHOR_DRIFT = "persistence_anchor_drift"
     EGRESS_BEACON_ANOMALY = "egress_beacon_anomaly"
+    RECON_SCAN_DETECTED = "recon_scan_detected"
+    HONEYPOT_LURE_TRIGGERED = "honeypot_lure_triggered"
+    JITTERED_C2_SUSPECTED = "jittered_c2_suspected"
+    OT_MODBUS_WRITE_BLOCKED = "ot_modbus_write_blocked"
+
 
 
 class ResponseStage(str, Enum):
@@ -427,11 +432,22 @@ class GuardhouseChallenge(BaseModel):
 
 
 class PersistenceAnchor(BaseModel):
-    """Snapshot record of a host persistence anchor (cron, profile.d, ssh key, privileged user)."""
+    """Snapshot record of a host persistence anchor (cron, systemd, ld_preload, sudoers, shell, ssh, user)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    category: Literal["cron", "profile_d", "ssh_key", "privileged_user"]
+    category: Literal[
+        "cron",
+        "profile_d",
+        "ssh_key",
+        "privileged_user",
+        "systemd",
+        "ld_preload",
+        "shell_rc",
+        "sudoers",
+        "suid_binary",
+        "webshell",
+    ]
     path: str
     sha256: str
     summary: str = Field(default="")
@@ -455,7 +471,7 @@ class PersistenceDriftReport(BaseModel):
 
 
 class EgressObservation(BaseModel):
-    """Outbound connection allowlist + C2 beacon periodicity assessment."""
+    """Outbound connection allowlist + C2 beacon & jittered C2 assessment."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -468,10 +484,14 @@ class EgressObservation(BaseModel):
     bytes_sent: int = Field(default=0, ge=0)
     allowed: bool = Field(default=True)
     beacon_regularity_cv: Optional[float] = Field(default=None, ge=0.0)
-    verdict: Literal["allowed", "unknown_egress", "c2_beacon_suspected"] = Field(
-        default="allowed"
-    )
+    verdict: Literal[
+        "allowed",
+        "unknown_egress",
+        "c2_beacon_suspected",
+        "jittered_c2_suspected",
+    ] = Field(default="allowed")
     detail_ko: str = Field(default="")
+
 
 
 class TarpitSessionSummary(BaseModel):

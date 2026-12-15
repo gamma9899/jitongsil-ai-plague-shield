@@ -14,11 +14,11 @@ import struct
 import sys
 import threading
 
-HOST = "0.0.0.0"
-PORT = int(os.environ.get("MODBUS_PORT", "502"))
+HOST = os.environ.get("PLC_BIND_HOST", "127.0.0.1")
+PORT = int(os.environ.get("PLC_PORT", "1502"))
 
 # Passive read-only Modbus function codes
-SAFE_PASSIVE_FCODES = {0x03, 0x04, 0x2B}
+SAFE_PASSIVE_FCODES = {0x01, 0x02, 0x03, 0x04, 0x2B}
 
 
 def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:

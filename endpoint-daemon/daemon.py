@@ -37,6 +37,7 @@ from entropy import (  # noqa: E402
     CoWShadowManager,
     calculate_shannon_entropy,
 )
+from kernel_watcher import detect_watcher_backend, inspect_process_lineage  # noqa: E402
 from responder import AutomatedResponder, identify_suspect_process  # noqa: E402
 from shared.schemas import (  # noqa: E402
     AnomalyEvent,
@@ -503,12 +504,13 @@ def run_daemon(
         script_read_check=script_read_check,
     )
 
+    watcher_backend = detect_watcher_backend()
     observer = Observer()
     observer.schedule(handler, str(watch_root), recursive=True)
     observer.start()
 
     print(
-        f"[endpoint-daemon] Online | watch={watch_root} | indexed={indexed} files | "
+        f"[endpoint-daemon] Online | backend={watcher_backend} | watch={watch_root} | indexed={indexed} files | "
         f"tier1={sorted(tier1_folders)} | dry_run={dry_run} | pid={os.getpid()}",
         flush=True,
     )

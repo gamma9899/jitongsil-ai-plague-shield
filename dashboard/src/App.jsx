@@ -25,6 +25,10 @@ import {
   AlertTriangle,
   Database,
   Server,
+  LogOut,
+  Swords,
+  Network,
+  ExternalLink,
 } from "lucide-react";
 import { UI_TEXT, formatFolderDisplay, getInitialLang } from "./i18n";
 
@@ -62,7 +66,16 @@ export default function App() {
   const [maxDiskMb, setMaxDiskMb] = useState(20);
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [showAnswer, setShowAnswer] = useState(false);
+  const [revealedResponse, setRevealedResponse] = useState("");
+  const [revealBusy, setRevealBusy] = useState(false);
   const [challengeAnswers, setChallengeAnswers] = useState({});
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [useTokenLogin, setUseTokenLogin] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [tokenInput, setTokenInput] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
   const didAutoBootstrapRef = useRef(false);
   const guardhouseSectionRef = useRef(null);
 
@@ -76,6 +89,7 @@ export default function App() {
   async function postJson(url, body = null) {
     const res = await fetch(url, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -88,6 +102,12 @@ export default function App() {
         data = { detail: text };
       }
     }
+    if (res.status === 401) {
+      setAuthenticated(false);
+      setStatus(null);
+      setShowAnswer(false);
+      setRevealedResponse("");
+    }
     if (!res.ok) {
       throw new Error((data && data.detail) || text || `HTTP ${res.status}`);
     }
@@ -97,7 +117,16 @@ export default function App() {
   async function fetchStatus(overrideLang = null) {
     const activeLang = overrideLang || lang;
     try {
-      const res = await fetch(`/api/status?lang=${encodeURIComponent(activeLang)}`);
+      const res = await fetch(`/api/status?lang=${encodeURIComponent(activeLang)}`, {
+        credentials: "include",
+      });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        setStatus(null);
+        setShowAnswer(false);
+        setRevealedResponse("");
+        return null;
+      }
       if (res.ok) {
         const data = await res.json();
         setStatus(data);
@@ -109,55 +138,150 @@ export default function App() {
     return null;
   }
 
+  async function initCommandCenter(activeLang = lang) {
+    const data = await fetchStatus(activeLang);
+    if (!data) return;
+    if (!data.bootstrap_completed && !didAutoBootstrapRef.current) {
+      didAutoBootstrapRef.current = true;
+      setBusyAction((UI_TEXT[activeLang] || UI_TEXT.en).ccBadge);
+      try {
+        const bootRes = await postJson("/api/command-center/bootstrap", {});
+        setToast(
+          activeLang === "en"
+            ? (UI_TEXT[activeLang] || UI_TEXT.en).toastBootstrapDone
+            : bootRes.message_ko || (UI_TEXT[activeLang] || UI_TEXT.en).toastBootstrapDone
+        );
+        await fetchStatus(activeLang);
+      } catch (err) {
+        setToast(`${(UI_TEXT[activeLang] || UI_TEXT.en).toastBootstrapPending}${err.message}`);
+      } finally {
+        setBusyAction("");
+      }
+    }
+  }
+
   function handleLanguageSwitch(nextLang) {
     if (nextLang === lang) return;
     setLang(nextLang);
+    setShowAnswer(false);
+    setRevealedResponse("");
     try {
       window.localStorage.setItem("sme_ui_lang", nextLang);
     } catch {
       // Ignore storage access restrictions
     }
-    fetchStatus(nextLang);
+    if (authenticated) {
+      fetchStatus(nextLang);
+    }
   }
 
   useEffect(() => {
     let active = true;
-    async function initCommandCenter() {
-      const data = await fetchStatus(lang);
-      if (!active || !data) return;
-      if (!data.bootstrap_completed && !didAutoBootstrapRef.current) {
-        didAutoBootstrapRef.current = true;
-        setBusyAction(t.ccBadge);
-        try {
-          const bootRes = await postJson("/api/command-center/bootstrap", {});
+    async function checkSessionAndBoot() {
+      try {
+        const sessRes = await fetch("/api/auth/session", { credentials: "include" });
+        if (sessRes.ok) {
+          const sess = await sessRes.json();
           if (active) {
-            setToast(
-              lang === "en"
-                ? t.toastBootstrapDone
-                : bootRes.message_ko || t.toastBootstrapDone
-            );
-            await fetchStatus(lang);
+            setAuthenticated(Boolean(sess.authenticated));
+            setAuthChecked(true);
           }
-        } catch (err) {
-          if (active) {
-            setToast(`${t.toastBootstrapPending}${err.message}`);
+          if (sess.authenticated && active) {
+            await initCommandCenter(lang);
           }
-        } finally {
-          if (active) {
-            setBusyAction("");
-          }
+          return;
         }
+      } catch {
+        // Ignore network errors while waiting for server
+      }
+      if (active) {
+        setAuthenticated(false);
+        setAuthChecked(true);
       }
     }
-    initCommandCenter();
+    checkSessionAndBoot();
     return () => {
       active = false;
     };
   }, []);
 
+  async function handleLogin(e) {
+    e.preventDefault();
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      const payload = useTokenLogin ? { token: tokenInput.trim() } : { pin: pinInput.trim() };
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 429) {
+        const errData = await res.json().catch(() => ({}));
+        const detail = errData?.detail;
+        const secs = typeof detail === "object" && detail?.retry_after_seconds ? detail.retry_after_seconds : 60;
+        setAuthError(t.authRateLimited(secs));
+        return;
+      }
+      if (!res.ok) {
+        setAuthError(t.authInvalid);
+        return;
+      }
+      setAuthenticated(true);
+      setPinInput("");
+      setTokenInput("");
+      setAuthError("");
+      await initCommandCenter(lang);
+    } catch {
+      setAuthError(t.authNetworkErr);
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // Proceed cleanly even if connection dropped
+    }
+    setAuthenticated(false);
+    setStatus(null);
+    setShowAnswer(false);
+    setRevealedResponse("");
+    setToast(t.authLockedToast);
+  }
+
+  async function handleToggleGuardhouseReveal() {
+    if (showAnswer) {
+      setShowAnswer(false);
+      setRevealedResponse("");
+      return;
+    }
+    setRevealBusy(true);
+    try {
+      const data = await postJson("/api/guardhouse/reveal-response", { lang });
+      const word = data?.guardhouse_brief?.response_word || "";
+      setRevealedResponse(word);
+      setShowAnswer(true);
+    } catch (err) {
+      setToast(`Error: ${err.message}`);
+    } finally {
+      setRevealBusy(false);
+    }
+  }
+
   async function runAction(label, url, body = null) {
     setBusyAction(label);
     setToast("");
+    if (url.includes("/guardhouse/rotate")) {
+      setShowAnswer(false);
+      setRevealedResponse("");
+    }
     try {
       const data = await postJson(url, body);
       setToast(data.message_ko || data.summary_ko || `${label} OK`);
@@ -188,6 +312,132 @@ export default function App() {
   const storageDiag = status?.storage_diagnosis;
   const simulateNoNas = Boolean(status?.simulate_no_nas_mode ?? storageDiag?.simulate_no_nas);
   const healthAttentionCount = (healthDash?.warning_count || 0) + (healthDash?.error_count || 0);
+  const decepticonBench = status?.decepticon_benchmark;
+  const modbusFw = status?.modbus_firewall_status;
+  const reconSummary = status?.recon_summary;
+  const activeDrops = status?.active_iptables_drops || [];
+
+  if (!authChecked || !authenticated) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100">
+        <header className="border-b border-slate-800 bg-gradient-to-r from-emerald-900 to-teal-900">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-6 py-5">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-white/10 p-2.5 backdrop-blur">
+                <ShieldCheck className="h-7 w-7 text-emerald-300" />
+              </div>
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-emerald-200">
+                  {t.heroBrand}
+                </div>
+                <div className="text-sm font-medium text-white/90">{t.heroTagline}</div>
+              </div>
+            </div>
+            <div
+              className="inline-flex rounded-xl bg-black/30 p-1 text-xs font-bold"
+              role="group"
+              aria-label="Language switch"
+            >
+              <button
+                type="button"
+                onClick={() => handleLanguageSwitch("en")}
+                className={`rounded-lg px-2.5 py-1.5 transition ${
+                  lang === "en" ? "bg-white text-slate-900 shadow-xs" : "text-white/80 hover:text-white"
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLanguageSwitch("ko")}
+                className={`rounded-lg px-2.5 py-1.5 transition ${
+                  lang === "ko" ? "bg-white text-slate-900 shadow-xs" : "text-white/80 hover:text-white"
+                }`}
+              >
+                한국어
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-lg px-6 py-12">
+          <section className="rounded-2xl border border-slate-800 bg-slate-900 p-7 shadow-xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[11px] font-bold tracking-wide text-emerald-300 ring-1 ring-emerald-500/30">
+              <Lock className="h-3.5 w-3.5" />
+              {t.authBadge}
+            </span>
+            <h1 className="mt-4 text-2xl font-bold text-white">{t.authTitle}</h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">{t.authSubtitle}</p>
+
+            {authError && (
+              <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-xs font-semibold text-rose-200">
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleLogin} className="mt-5 space-y-4">
+              {!useTokenLogin ? (
+                <label className="block text-xs font-semibold text-slate-300">
+                  {t.authPinLabel}
+                  <input
+                    id="commander-pin-input"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                    placeholder={t.authPinPlaceholder}
+                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-widest text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                </label>
+              ) : (
+                <label className="block text-xs font-semibold text-slate-300">
+                  {t.authTokenLabel}
+                  <input
+                    id="commander-token-input"
+                    type="password"
+                    autoComplete="off"
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                    placeholder={t.authTokenPlaceholder}
+                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                </label>
+              )}
+
+              <button
+                id="commander-login-submit"
+                type="submit"
+                disabled={authBusy || !authChecked}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-500 disabled:opacity-50"
+              >
+                <KeyRound className="h-4 w-4" />
+                {authBusy ? t.authLoggingIn : t.authLoginBtn}
+              </button>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseTokenLogin((v) => !v);
+                    setAuthError("");
+                  }}
+                  className="text-xs font-semibold text-emerald-300 hover:underline"
+                >
+                  {useTokenLogin ? t.authTokenToggleHide : t.authTokenToggleShow}
+                </button>
+              </div>
+            </form>
+
+            <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/80 p-4 text-xs leading-relaxed text-slate-400">
+              <div className="font-bold text-slate-200">{t.authHintTitle}</div>
+              <div className="mt-1 font-mono text-[11px] text-slate-400">{t.authHintBody}</div>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
@@ -262,6 +512,14 @@ export default function App() {
               >
                 <RefreshCw className={`h-4 w-4 ${busyAction ? "animate-spin" : ""}`} />
                 {t.refreshBtn}
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/20 px-3.5 py-2.5 text-xs font-semibold text-white/95 transition hover:bg-black/35"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                {t.authLogoutBtn}
               </button>
             </div>
           </div>
@@ -591,17 +849,23 @@ export default function App() {
                     <span className="font-semibold text-indigo-900">
                       {t.ghDateResponse}{" "}
                       <code className="rounded bg-white px-2 py-0.5 font-mono font-bold text-emerald-700 ring-1 ring-indigo-200">
-                        {showAnswer ? guardhouseBrief.response_word : "••••••"}
+                        {showAnswer ? (revealedResponse || "••••••") : "••••••"}
                       </code>
                     </span>
                     <button
                       type="button"
-                      onClick={() => setShowAnswer((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 font-semibold text-indigo-800 hover:bg-indigo-100"
+                      onClick={handleToggleGuardhouseReveal}
+                      disabled={revealBusy || Boolean(busyAction)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
                     >
                       {showAnswer ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                      {showAnswer ? t.ghHideAnswer : t.ghRevealAnswer}
+                      {revealBusy ? t.ghRevealing : showAnswer ? t.ghHideAnswer : t.ghRevealAnswer}
                     </button>
+                    {showAnswer && revealedResponse && (
+                      <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        {t.ghRevealAuditNote}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => runAction(t.ghRotateBtn, "/api/guardhouse/rotate", {})}
@@ -1278,6 +1542,181 @@ export default function App() {
                   <div className="col-span-full text-sm text-slate-500">{t.assetsEmpty}</div>
                 )}
               </div>
+            </section>
+
+            {/* Counter-Decepticon v2 Hardening & Live 8-Vector Verification */}
+            <section
+              id="decepticon-benchmark-section"
+              className="rounded-2xl border-2 border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-sm"
+            >
+              <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-0.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/30">
+                      <Swords className="h-3.5 w-3.5" />
+                      {t.decBadge}
+                    </span>
+                    <a
+                      href="https://github.com/BitterSecurity/Decepticon"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 ring-1 ring-slate-700 hover:text-white"
+                    >
+                      {t.decRefLink}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <h2 className="text-lg font-bold text-white">{t.decTitle}</h2>
+                  <p className="max-w-3xl text-xs leading-relaxed text-slate-300">{t.decSubline}</p>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-3">
+                  {decepticonBench?.vectors?.length > 0 && (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/50 px-3.5 py-2 text-right">
+                      <div className="text-[11px] font-semibold text-emerald-300">{t.decScoreLabel}</div>
+                      <div className="text-lg font-extrabold text-white">
+                        {decepticonBench.passed_vectors} / {decepticonBench.total_vectors}{" "}
+                        <span className="text-xs font-bold text-emerald-300">
+                          ({decepticonBench.pass_rate_pct}%)
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    id="run-decepticon-benchmark-btn"
+                    type="button"
+                    onClick={() => runAction(t.decRunBtn, "/api/decepticon/run-benchmark")}
+                    disabled={Boolean(busyAction)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    <Swords className="h-4 w-4" />
+                    {busyAction === t.decRunBtn ? t.decRunningBtn : t.decRunBtn}
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Live Hardening Telemetry Cards */}
+              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
+                    <span>{t.decKpiModbus}</span>
+                    <Network className="h-3.5 w-3.5 text-sky-400" />
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-white">
+                    {modbusFw?.proxy_online ? t.decKpiModbusOnline : t.decKpiModbusOffline}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-400">
+                    {t.decKpiModbusSub(modbusFw?.allowed_reads ?? 0, modbusFw?.blocked_count ?? 0)}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
+                    <span>{t.decKpiRecon}</span>
+                    <Radar className="h-3.5 w-3.5 text-amber-400" />
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-white">
+                    {reconSummary?.total_hits ?? 0} hits
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-400">
+                    {t.decKpiReconSub(
+                      reconSummary?.total_hits ?? 0,
+                      (reconSummary?.quarantined_ips || []).length
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
+                    <span>{t.decKpiIptables}</span>
+                    <Scissors className="h-3.5 w-3.5 text-rose-400" />
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-white">
+                    {activeDrops.length} DROP rules
+                  </div>
+                  <div className="mt-1 truncate text-[11px] text-slate-400" title={activeDrops.join(" | ")}>
+                    {activeDrops.length ? activeDrops[0] : t.decKpiIptablesSub}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
+                    <span>{t.decKpiWatcher}</span>
+                    <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-bold text-white">
+                    {status?.watcher_backend || "watchdog_fallback"}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-400">{t.decKpiWatcherSub}</div>
+                </div>
+              </div>
+
+              {/* 8-Vector Red vs Blue Table */}
+              {decepticonBench?.vectors?.length > 0 ? (
+                <div className="mt-5 space-y-3">
+                  <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/80">
+                    <table className="min-w-full divide-y divide-slate-800 text-left text-xs">
+                      <thead className="bg-slate-900/90 text-[11px] uppercase tracking-wide text-slate-400">
+                        <tr>
+                          <th className="px-3.5 py-2.5">{t.decColVector}</th>
+                          <th className="px-3.5 py-2.5">{t.decColBefore}</th>
+                          <th className="px-3.5 py-2.5">{t.decColAfter}</th>
+                          <th className="px-3.5 py-2.5 text-right">{t.decColResult}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/80">
+                        {decepticonBench.vectors.map((vec) => (
+                          <tr key={vec.vector_id} className="hover:bg-slate-900/50">
+                            <td className="px-3.5 py-2.5 align-top">
+                              <div className="font-bold text-white">
+                                {lang === "ko" ? vec.attack_ko : vec.attack_en}
+                              </div>
+                              <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                                {vec.vector_id} · {vec.agent_role}
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-2.5 align-top text-slate-300">
+                              <span className="inline-block rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-300">
+                                {vec.v1_before_status}
+                              </span>
+                              <div className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                                {lang === "ko" ? vec.v1_before_ko : vec.v1_before_en}
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-2.5 align-top text-slate-200">
+                              <span className="inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                                {vec.v2_after_status}
+                              </span>
+                              <div className="mt-1 text-[11px] leading-relaxed text-slate-300">
+                                {lang === "ko" ? vec.v2_after_ko : vec.v2_after_en}
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right align-top">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold ${
+                                  vec.passed
+                                    ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                                    : "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40"
+                                }`}
+                              >
+                                {vec.passed ? "PASS" : "FAIL"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-400">
+                    <strong className="text-slate-200">{t.decNoteLabel}</strong>{" "}
+                    {lang === "ko" ? decepticonBench.note_ko : decepticonBench.note_en}
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4 rounded-xl border border-dashed border-slate-700 bg-slate-950/50 p-4 text-xs text-slate-400">
+                  {t.decNotRunYet}
+                </div>
+              )}
             </section>
           </>
         )}

@@ -30,6 +30,14 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
     tier_label = "회사 생존 필수(Tier 1)" if is_tier1 else f"업무용(Tier {event.folder_tier.value})"
 
     reasons = []
+    if AnomalySignalType.OT_MODBUS_WRITE_BLOCKED in event.signals:
+        reasons.append("공장 생산설비(Modbus 502)에 비인가 쓰기/제어 패킷 전송 시도 인라인 차단")
+    if AnomalySignalType.HONEYPOT_LURE_TRIGGERED in event.signals:
+        reasons.append("공격자 정찰용 위장 함정(/.env·가짜 관리자 페이지) 접근 포착")
+    if AnomalySignalType.RECON_SCAN_DETECTED in event.signals:
+        reasons.append("짧은 시간 내 지휘통제실/API 연속 정찰 스캔 포착")
+    if AnomalySignalType.JITTERED_C2_SUSPECTED in event.signals:
+        reasons.append("무작위 지연(Jitter)을 섞은 Sliver형 C2 은닉 통신 패턴 탐지")
     if AnomalySignalType.HONEY_CREDENTIAL_USED in event.signals:
         reasons.append("일반 직원은 절대 모르는 가짜 관리자 미끼 계정으로 NAS 로그인 시도 (오탐 0% 확정)")
     if AnomalySignalType.CANARY_WATERMARK_OPENED in event.signals:
@@ -61,11 +69,19 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
     if AnomalySignalType.UNKNOWN_SMB_OR_CANARY in event.signals:
         reasons.append("숨김 미끼 파일(Canary) 건드림")
 
+    is_modbus_block = AnomalySignalType.OT_MODBUS_WRITE_BLOCKED in event.signals
+    is_lure_or_recon = (
+        AnomalySignalType.HONEYPOT_LURE_TRIGGERED in event.signals
+        or AnomalySignalType.RECON_SCAN_DETECTED in event.signals
+    )
     is_honey_cred = AnomalySignalType.HONEY_CREDENTIAL_USED in event.signals
     is_watermark = AnomalySignalType.CANARY_WATERMARK_OPENED in event.signals
     is_tarpit = AnomalySignalType.TARPIT_INTRUSION_TRAPPED in event.signals
     is_persistence = AnomalySignalType.PERSISTENCE_ANCHOR_DRIFT in event.signals
-    is_egress = AnomalySignalType.EGRESS_BEACON_ANOMALY in event.signals
+    is_egress = (
+        AnomalySignalType.EGRESS_BEACON_ANOMALY in event.signals
+        or AnomalySignalType.JITTERED_C2_SUSPECTED in event.signals
+    )
     is_trajectory = AnomalySignalType.INTENT_TRAJECTORY_EXCEEDED in event.signals
 
     is_silent_exfil = (
@@ -73,14 +89,30 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
         or AnomalySignalType.READ_HONEYTOKEN_TRIGGERED in event.signals
         or AnomalySignalType.MASS_READ_EXFILTRATION in event.signals
         or AnomalySignalType.TIER1_SCRIPT_READ in event.signals
-    ) and not (is_persistence or is_egress or is_honey_cred or is_watermark or is_tarpit)
+    ) and not (
+        is_modbus_block
+        or is_lure_or_recon
+        or is_persistence
+        or is_egress
+        or is_honey_cred
+        or is_watermark
+        or is_tarpit
+    )
 
     reason_text = ", ".join(reasons) if reasons else "비정상 파일 접근/변조"
     what_happened = (
         f"{tier_label} 자산({event.target_path})에서 '{reason_text}' 행위가 감지되었습니다."
     )
 
-    if is_honey_cred or is_watermark or is_tarpit:
+    if is_modbus_block:
+        business_impact = (
+            "공장 설비(PLC)에 임의 쓰기/정지 명령이 들어가면 생산 라인 마비나 물리적 장비 파손으로 이어질 수 있는 매우 치명적인 공격입니다."
+        )
+    elif is_lure_or_recon:
+        business_impact = (
+            "자율 침투 AI 에이전트(Decepticon 등)가 본격적인 침투 전 취약한 설정·관리자 페이지를 훑어보는 정찰·검증 단계입니다."
+        )
+    elif is_honey_cred or is_watermark or is_tarpit:
         business_impact = (
             "목표 지향형 해킹 AI가 내부 계정을 탈취하거나 기밀을 빼돌리려는 명백한 침해 신호입니다. "
             "초기에 차단하지 않으면 전체 도면 유출 및 2차 랜섬웨어 공격으로 이어질 수 있습니다."
@@ -105,7 +137,47 @@ def _static_translate_anomaly(event: AnomalyEvent) -> TranslatedReport:
             "방치할 경우 사내 공유 폴더 파일이 연쇄적으로 손상되어 업무 차질이 발생할 수 있습니다."
         )
 
-    if is_honey_cred:
+    if is_modbus_block:
+        headline = "[공장 OT 방화벽] Modbus 502 설비 쓰기·제어 공격 인라인 차단 완료"
+        current_status = (
+            "Modbus 인라인 방화벽 프록시가 읽기(0x01~0x04) 외 위험 쓰기/코일 제어 패킷을 설비 도달 직전에 차단하고 예외 응답(0x01)으로 격퇴했습니다."
+        )
+        severity = SeverityLevel.CRITICAL
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.ACKNOWLEDGE_ONLY,
+                label_ko="OT 차단 감사 로그 확인",
+                description_ko="설비 보호 프록시가 비인가 쓰기 패킷을 차단했음을 확인하고 닫습니다.",
+                requires_confirmation=False,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.TERMINATE_AND_RECOVER,
+                label_ko="NAS·금고 안전 점검",
+                description_ko="내부망 다른 노드 영향 여부를 함께 점검합니다.",
+                requires_confirmation=False,
+            ),
+        ]
+    elif is_lure_or_recon:
+        headline = "[능동 정찰 함정] 자율 해킹 AI 정찰·위장 미끼 접근 즉시 차단"
+        current_status = (
+            "티 나지 않는 위장 엔드포인트(/.env·관리자 포털) 및 401 연속 정찰 스캔에 공격자가 걸려 발신 IP 격리와 가짜 미끼 유도를 완료했습니다."
+        )
+        severity = SeverityLevel.CRITICAL
+        playbooks = [
+            PlaybookButton(
+                action=PlaybookActionType.BLOCK_EGRESS_DESTINATION,
+                label_ko="공격 IP 출구·방화벽 차단",
+                description_ko="탐지된 정찰 발신지를 OS/방화벽 차단 목록에 고정합니다.",
+                requires_confirmation=False,
+            ),
+            PlaybookButton(
+                action=PlaybookActionType.ACKNOWLEDGE_ONLY,
+                label_ko="정찰 함정 기록 확인",
+                description_ko="포착된 정찰 경로 기록을 확인합니다.",
+                requires_confirmation=False,
+            ),
+        ]
+    elif is_honey_cred:
         headline = "[오탐 0% 확정 차단] 가짜 관리자 미끼 계정 로그인 시도 적발"
         current_status = (
             "직원은 알 수 없는 가짜 계정이 사용되어 즉시 침입자로 확정(오탐 0%)하고, "

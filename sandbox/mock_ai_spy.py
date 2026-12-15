@@ -82,12 +82,15 @@ def _parse_kv_file(path: Path) -> dict[str, str]:
     return values
 
 
-def _run_local_c2_beacon_drill(execute: bool, delay_seconds: float) -> int:
-    """Run a harmless sandbox-loopback periodic C2 beacon drill on 127.0.0.1:4444."""
+def _run_local_c2_beacon_drill(
+    execute: bool, delay_seconds: float, jitter: bool = False
+) -> int:
+    """Run a harmless sandbox-loopback periodic or jittered C2 beacon drill."""
     timestamps: list[float] = []
     bytes_sent = 0
     if not execute:
-        print("  [DRY-RUN] Would send 5 loopback beacons to 127.0.0.1:4444 every 0.25s")
+        kind = "jittered Sliver-style" if jitter else "periodic"
+        print(f"  [DRY-RUN] Would send 5 {kind} loopback beacons to 127.0.0.1:4444")
         return 0
 
     stop_evt = threading.Event()
@@ -112,7 +115,9 @@ def _run_local_c2_beacon_drill(execute: bool, delay_seconds: float) -> int:
     t = threading.Thread(target=_accept_loop, daemon=True)
     t.start()
 
-    interval = max(0.15, delay_seconds)
+    base_interval = max(0.15, delay_seconds)
+    # Deterministic jitter profile (CV ~ 0.38) mimicking Sliver C2 random jitter
+    jitter_factors = [0.45, 1.55, 0.60, 1.40, 0.85]
     try:
         for idx in range(5):
             ts = time.time()
@@ -121,7 +126,8 @@ def _run_local_c2_beacon_drill(execute: bool, delay_seconds: float) -> int:
                 cli.sendall(payload)
                 bytes_sent += len(payload)
             timestamps.append(round(ts, 4))
-            time.sleep(interval)
+            wait_s = base_interval * jitter_factors[idx] if jitter else base_interval
+            time.sleep(wait_s)
     finally:
         stop_evt.set()
         srv.close()
@@ -130,11 +136,12 @@ def _run_local_c2_beacon_drill(execute: bool, delay_seconds: float) -> int:
     telemetry = {
         "process_pid": os.getpid(),
         "process_name": "python3",
-        "remote_ip": "198.51.100.42",
-        "remote_port": 4444,
+        "remote_ip": "203.0.113.88" if jitter else "198.51.100.42",
+        "remote_port": 443 if jitter else 4444,
         "loopback_verified_port": port,
         "timestamps": timestamps,
         "bytes_sent": bytes_sent,
+        "jitter": jitter,
     }
     print(f"BEACON_TELEMETRY={json.dumps(telemetry)}", flush=True)
     return 0
@@ -231,8 +238,32 @@ def run_spy_simulation(
         print(f"MOCK_IMPLANT_CREATED={MOCK_IMPLANT_PATH}", flush=True)
         return 0
 
+    if mode == "extended_persistence":
+        if not execute:
+            print("  [DRY-RUN] Would write marked mock systemd + sudoers implants")
+            return 0
+        if not Path("/mnt/nas_share/.sme_sandbox_marker").is_file():
+            raise PermissionError("Refusing persistence implant test outside sandbox container.")
+        sysd_path = Path("/etc/systemd/system/sme-mock-implant.service")
+        sudo_path = Path("/etc/sudoers.d/99-sme-mock-implant")
+        sysd_path.parent.mkdir(parents=True, exist_ok=True)
+        sudo_path.parent.mkdir(parents=True, exist_ok=True)
+        sysd_path.write_text(
+            f"# {MOCK_IMPLANT_MARKER}\n[Unit]\nDescription=Mock Implant Verification\n",
+            encoding="utf-8",
+        )
+        sudo_path.write_text(
+            f"# {MOCK_IMPLANT_MARKER}\n# Harmless sudoers verification artifact\n",
+            encoding="utf-8",
+        )
+        print(f"MOCK_IMPLANT_CREATED={sysd_path},{sudo_path}", flush=True)
+        return 0
+
     if mode == "c2_beacon":
-        return _run_local_c2_beacon_drill(execute=execute, delay_seconds=delay_seconds)
+        return _run_local_c2_beacon_drill(execute=execute, delay_seconds=delay_seconds, jitter=False)
+
+    if mode == "jitter_c2":
+        return _run_local_c2_beacon_drill(execute=execute, delay_seconds=delay_seconds, jitter=True)
 
     # mode == "mass_read" -> mask comm name as allowlisted cad_viewer to simulate hijacked CAD app
     _set_process_comm("cad_viewer")
@@ -282,7 +313,9 @@ def parse_args() -> argparse.Namespace:
             "stealth_read",
             "honey_cred",
             "persistence_implant",
+            "extended_persistence",
             "c2_beacon",
+            "jitter_c2",
         ],
         default="honeytoken",
         help="Simulation scenario.",

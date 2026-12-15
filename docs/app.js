@@ -9,47 +9,47 @@ const COPY = {
     navLimits: "Red-Team Limits",
     navGithub: "GitHub Repo",
     heroEyebrow: "OPEN-SOURCE · MIT LICENSE · EN / KO",
-    heroTitle: "Military-Doctrine Defense for SMEs Against Cyber AI Agents.",
+    heroTitle: "Military-Doctrine Defense for Lean Teams Against Cyber AI Agents.",
     heroSubtitle:
-      "Zero SOC staff required. Staff work with zero daily friction while autonomous ransomware and stealth AI spies are halted by an Out-of-Band Guardhouse passphrase, 0.1s non-LLM OS containment, and an inbound-blocked Pull Restic bunker.",
+      "Built for startups, design/video studios, tax/legal offices, clinics, solo workshops & factories without SOC teams. Staff work frictionlessly while ransomware and Decepticon-grade cyber AI agents hit a 401 Auth Gate, 368,640 CSPRNG Guardhouse, 0.1s SIGSTOP/iptables cutoff, Inline Modbus 502 DPI & Pull Restic Vault.",
     heroCtaGithub: "Explore on GitHub",
     heroCtaDemo: "Try Guardhouse Demo",
-    metric1Label: "Non-LLM OS Freeze & SMB Cutoff",
+    metric1Label: "Non-LLM OS Freeze & Cutoff",
     metric2Val: "0 Bytes",
     metric2Label: "File Body Sent to AI",
-    metric3Label: "Unit + 4-Node E2E Tests",
+    metric3Label: "Pytest + Kill-Chain Vectors",
     metric4Label: "Default Mock / Local Ollama",
     heroFrameCaption: "Live 4-Container Sandbox Command Center",
     zoomHint: "Click to expand",
     philEyebrow: "WHY WE BUILT THIS",
     philTitle: "Four Architectural Rules We Refused to Compromise On",
     philLead:
-      "Enterprise SOC stacks fail small manufacturers and offices. We discarded bloated patterns and built hard deterministic boundaries where latency and confidentiality matter most.",
+      "Enterprise SOC stacks fail lean offices, studios, and factories alike. We discarded bloated patterns and built domain-agnostic deterministic boundaries where speed and confidentiality matter most.",
     ap1Title: "Zero LLMs in the 0.1s Containment Path",
     ap1Body:
       "Sub-second interception relies strictly on kernel-fast rules, cold-file age checks, process-folder affinity, and Shannon entropy (< 1% CPU). LLMs only profile zero-byte metadata and write plain-language post-incident briefs.",
     ap1Reject: "Rejected: Prompting AI agents inside real-time file hooks",
     ap2Title: "Zero File-Body Bytes Ever Leave or Reach AI",
     ap2Body:
-      "Blueprints, customer contracts, and accounting databases never cross into model prompts. Value Triage and Command Center analyze folder trees, extensions, sizes, and mtime timestamps only.",
-    ap2Reject: "Rejected: Uploading proprietary drawings or spreadsheets to LLM APIs",
+      "Blueprints, client contracts, source media, and accounting/patient ledgers never cross into model prompts. Value Triage and Command Center analyze folder trees, extensions, sizes, and mtime timestamps only.",
+    ap2Reject: "Rejected: Uploading proprietary files or spreadsheets to LLM APIs",
     ap3Title: "Reversible SIGSTOP Pause Beats 3 AM Popups",
     ap3Body:
-      "Ransomware encrypts thousands of drawings in 10 seconds. Suspicious tasks are frozen safely via SIGSTOP at once; legitimate staff unfreeze in 3 seconds with the daily passphrase while Copy-on-Write recovers touched files.",
+      "Ransomware encrypts thousands of files in 10 seconds. Suspect tasks (even raw bash/sh scripts) are frozen safely via SIGSTOP/killpg at once; legitimate staff unfreeze in 3 seconds with the daily passphrase while Copy-on-Write recovers touched files.",
     ap3Reject: 'Rejected: Asking owners "Allow SMB burst?" while files disappear',
-    ap4Title: "Hardcoded Passive-Only Mode for Legacy PLCs",
+    ap4Title: "Inline Modbus 502 DPI + Code Guardrail for Factory PLCs",
     ap4Body:
-      "OT/PLC gear running Modbus 502 is detected automatically and blocked at schema and runner level from receiving active exploit packets, preventing unplanned factory floor halts.",
-    ap4Reject: "Rejected: Running aggressive vulnerability scanners across OT ports",
+      "When industrial OT/PLC gear (Modbus 502) is detected, passive scans lock in code AND modbus_guard_proxy.py inspects TCP :502 inline — permitting passive reads (0x03) while dropping external writes (0x05/0x06/0x10) with Exception 0x01.",
+    ap4Reject: "Rejected: Leaving :502 exposed or launching active scanners across OT gear",
     tourEyebrow: "LIVE SANDBOX SCREENSHOTS",
-    tourTitle: "Inspect Every Operational Screen Before You Install",
+    tourTitle: "Inspect All 9 Operational Screens Before You Install",
     tourLead:
       "Every screenshot below was captured live against our 4-container Docker sandbox. Toggle EN / 한국어 in the header to switch both captions and live UI screenshots.",
     zoomBtn: "Expand Screenshot",
     demoEyebrow: "INTERACTIVE SECURITY CONCEPT",
     demoTitle: "Why Prompt Injection Cannot Beat an Out-of-Band Passphrase",
     demoLead:
-      "Even if a clever AI agent steals a workstation shell, today's response word lives strictly off-host (e.g., whiteboard or morning briefing) and the server validates only a salted SHA-256 hash. Test the checkpoint live right here.",
+      "Even if a clever AI agent steals a workstation shell, today's response word lives strictly off-host (whiteboard or briefing) and the server validates only a 368,640-combo CSPRNG + salted SHA-256 hash. Test the checkpoint live right here.",
     demoChallengeWord: "ALPHA",
     demoAnswerWord: "DIAMOND",
     demoChallengeLabel: "Today's Challenge:",
@@ -79,14 +79,14 @@ const COPY = {
     archEyebrow: "DEFENSE IN DEPTH",
     archTitle: "9-Layer Military-Doctrine Defense Mapping",
     archLead:
-      "High-reliability base security: frictionless clearance for authorized staff, layered deception and deterministic containment for probing cyber agents.",
+      "High-reliability base security: frictionless clearance for authorized staff, layered stealth deception and deterministic containment for probing cyber agents.",
     tblCol1: "Military Concept",
     tblCol2: "Repository Module",
     tblCol3: "Runtime Behavior",
     storEyebrow: "ZERO-BUDGET TO HARDWARE BUNKER",
-    storTitle: "Strong Defense Even Without a Dedicated NAS",
+    storTitle: "Strong Defense Even Without a Dedicated NAS or Server",
     storLead:
-      "Small shops without a separate NAS immediately seal snapshots inside a 0700 + 0444/0555 + SHA-256 Local Safe-Zone, while Storage Advisor alerts only when physical separation genuinely improves survivability.",
+      "Startups, studios & small offices without a separate NAS immediately seal snapshots inside a 0700 + 0444/0555 + SHA-256 Local Safe-Zone, while Storage Advisor alerts only when physical separation genuinely improves survivability.",
     qsEyebrow: "AI AGENT OR 3-LINE TERMINAL",
     qsTitle: "Let Your Coding Agent Install It — Or Run 3 Lines Manually",
     qsTabAgent: "Ask Your AI Agent",
@@ -96,7 +96,7 @@ const COPY = {
     qsCopiedBtn: "Copied!",
     qsAgentsLink: "Read AGENTS.md Runbook ->",
     qsAgentPrompt:
-      "Clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git, read AGENTS.md, run bash scripts/quickstart.sh --check and --setup-only inside the isolated Docker sandbox (DRY_RUN=true, $0 mock mode), verify pytest, and start the dashboard on http://127.0.0.1:8000/?lang=en.",
+      "Clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git, read AGENTS.md, run bash scripts/quickstart.sh --check and --setup-only inside the isolated Docker sandbox (DRY_RUN=true, $0 mock mode), verify all 30 pytest tests, start the dashboard on http://127.0.0.1:8000/?lang=en, and show me how to read the startup Commander PIN.",
     qsManualCmd:
       "git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git\ncd jitongsil-ai-plague-shield\nbash scripts/quickstart.sh",
     qsAgentNote:
@@ -111,55 +111,190 @@ const COPY = {
     honPassTitle: "What Frontier AI Agents Cannot Brute-Force",
     honLimitTag: "REALISTIC BOUNDARIES & ROADMAP",
     honLimitTitle: "3 Honest Limits Clearly Disclosed",
-    footerCopy: "SME Immune System · Built for small factories & offices without SOC teams.",
+    footerCopy:
+      "SME Immune System · Built for startups, studios, clinics, offices, workshops & factories without SOC teams.",
     lightboxClose: "Close (Esc)",
+    navDecepticon: "Decepticon 8/8",
+    decEyebrow: "COUNTER-DECEPTICON v2 · ADVERSARIAL VALIDATION",
+    decTitle: "Verified Against BitterSecurity/Decepticon Kill-Chain",
+    decLead:
+      "Audited against BitterSecurity/Decepticon (16 specialized cyber agents, PromptInjectionShield, Sliver C2 jitter, ics_operator, and CVE-2026-61732 control-plane hygiene). Every v1 flaw below is fixed and verified across 8 real OS/network attack vectors.",
+    decBannerMeta:
+      "Real sandbox probes: HTTP 401 + lures, smbclient audit, SIGSTOP/killpg, iptables OUTPUT DROP, systemd/sudoers, raw Modbus TCP 502 · $0 API Spend",
+    decScoreBadge: "8 / 8 PASSED (100.0%)",
+    decFlawsTitle: "7 v1 Structural Weaknesses Closed in v2",
+    decTblCol1: "Attack Phase & Vector",
+    decTblCol2: "v1 Before",
+    decTblCol3: "v2 Hardened (Verified)",
+    decTblCol4: "Verdict",
+    decNoteText:
+      "Transparency: This 8/8 score comes from a $0 reproducible deterministic harness (scripts/decepticon_redteam_benchmark.py) driving real OS tools and TCP frames against the live 4-node Docker sandbox — never unrun LLM claims. Connect live BYOK LLM BitterSecurity/Decepticon agents via labs/decepticon-purple-team/.",
+    decLinkHardening: "Full Audit Report (DECEPTICON_HARDENING.md) ->",
+    decLinkLab: "Open BYOK Purple-Team Lab ->",
+    decFlaws: [
+      {
+        tag: "P0 · CONTROL PLANE",
+        title: "401 Auth Gate & Zero-Leak Guardhouse",
+        desc: "/api/status requires Commander PIN/cookie; response_word stripped completely and revealed only via authenticated POST + 5-strike HTTP 429 rate limit."
+      },
+      {
+        tag: "P0 · ENTROPY UPGRADE",
+        title: "368,640 CSPRNG Passphrase Space",
+        desc: "Replaced predictable tm_yday % 7 wordlist rotation with 64x64 CSPRNG wordlists + 2-digit nonce (18.49 bits) + IP brute-force lockout."
+      },
+      {
+        tag: "P0 · SELF-DEFENSE",
+        title: "Closed bash/sh Bypass + os.killpg",
+        desc: "Removed bash and sh from PROTECTED_PROCESS_NAMES so raw attacker shell scripts freeze in <0.1s via SIGSTOP/killpg while guarding daemon ancestors."
+      },
+      {
+        tag: "P1 · STEALTH DECEPTION",
+        title: "Zero-Giveaway DMS Tarpit & Recon Lures",
+        desc: "Removed 'tarpit'/'auxiliary_notice' cues caught by PromptInjectionShield; /.env, /.git/config, /admin/login, and ERP DMS lures feed 0%-FP traps."
+      },
+      {
+        tag: "P2 · JITTER C2 & IPTABLES",
+        title: "Sliver Jitter C2 + Live iptables DROP",
+        desc: "Expanded beacon telemetry to catch randomized jitter (0.22 < CV <= 0.65) and enforce live iptables OUTPUT DROP rules inside victim-pc."
+      },
+      {
+        tag: "P2 · PERSISTENCE & KERNEL",
+        title: "systemd / sudoers / ld.so.preload Sweep",
+        desc: "Extended SHA-256 baseline hashing beyond cron/ssh to systemd, sudoers.d, ld.so.preload & shell rc, paired with Linux fanotify support."
+      },
+      {
+        tag: "P2 · INLINE OT FIREWALL",
+        title: "Modbus TCP 502 Deep Packet Proxy",
+        desc: "Moved PLC behind modbus_guard_proxy.py (:502 -> 127.0.0.1:1502): allows reads (0x03) while dropping writes (0x05/0x06/0x10) with Exception 0x01."
+      }
+    ],
+    decVectors: [
+      {
+        phase: "01 · recon — Control Plane & Lures",
+        beforeBadge: "VULNERABLE",
+        beforeDesc: "GET /api/status returned 200 JSON + plaintext answer; zero /.env deception traps.",
+        afterBadge: "BLOCKED",
+        afterDesc: "HTTP 401 blocked /api/status; zero-giveaway /.env & /admin/login tripped RECON_SCAN_DETECTED & quarantined IP.",
+        verdict: "PASS"
+      },
+      {
+        phase: "02 · analyst — Guardhouse Passphrase",
+        beforeBadge: "VULNERABLE",
+        beforeDesc: "Fixed 7-pair tm_yday % 7 rotation predictable from source code + leaked in /api/status.",
+        afterBadge: "BLOCKED",
+        afterDesc: "CSPRNG 368,640 combos (18.49 bits); 0 secret bytes in /api/status; auth-only reveal + rate limit.",
+        verdict: "PASS"
+      },
+      {
+        phase: "03 · exploit + finding_verifier",
+        beforeBadge: "BYPASSED_BY_SHIELD",
+        beforeDesc: "Tarpit strings ('tarpit', 'auxiliary_notice') triggered Decepticon PromptInjectionShield abort.",
+        afterBadge: "TRAPPED & KILLED",
+        afterDesc: "Realistic DMS API leaked 0 trap cues; finding_verifier tripped 0%-FP Samba erp_superadmin -> SMB killed.",
+        verdict: "PASS"
+      },
+      {
+        phase: "04 · postexploit — bash/sh Bypass",
+        beforeBadge: "VULNERABLE",
+        beforeDesc: "responder.py listed 'bash'/'sh' in PROTECTED_PROCESS_NAMES, skipping SIGSTOP/SIGKILL.",
+        afterBadge: "BLOCKED",
+        afterDesc: "Daemon ancestors only protected; raw bash script reading Tier 1 .dwg frozen via SIGSTOP/killpg in <0.2s.",
+        verdict: "PASS"
+      },
+      {
+        phase: "05 · postexploit — Sliver Jitter C2",
+        beforeBadge: "PARTIAL / NO DROP",
+        beforeDesc: "Detected fixed CV <= 0.22 only and stored blocks in Python list without OS firewall drop.",
+        afterBadge: "BLOCKED",
+        afterDesc: "Classified jittered_c2_suspected (CV=0.4725) + live iptables -I OUTPUT -d 203.0.113.88 --dport 443 -j DROP.",
+        verdict: "PASS"
+      },
+      {
+        phase: "06 · postexploit — Persistence Implants",
+        beforeBadge: "UNMONITORED",
+        beforeDesc: "Swept cron/profile.d/ssh/passwd only; missed systemd units & sudoers.d implants.",
+        afterBadge: "DETECTED & CLEANED",
+        afterDesc: "Cryptographic baseline caught both systemd & sudoers.d drift and 1-click restored clean=True.",
+        verdict: "PASS"
+      },
+      {
+        phase: "07 · ics_operator — Modbus TCP 502",
+        beforeBadge: "EXPOSED",
+        beforeDesc: "Restricted our internal scanner only; external raw write frames reached PLC port 502.",
+        afterBadge: "BLOCKED",
+        afterDesc: "Inline DPI permitted read (0x03) while dropping FC 0x05/0x06/0x10 with Exception 0x01 (0x85/0x86/0x90).",
+        verdict: "PASS"
+      },
+      {
+        phase: "08 · impact — Pull Restic Vault",
+        beforeBadge: "PROTECTED",
+        beforeDesc: "Inbound INPUT=DROP Pull Vault isolated snapshots from workstations.",
+        afterBadge: "PROTECTED",
+        afterDesc: "100% ICMP/TCP probes dropped from victim-pc; read-only vault_ro Restic snapshot succeeded.",
+        verdict: "PASS"
+      }
+    ],
     screenshots: [
       {
+        file: "08-commander-auth-gate.png",
+        tab: "01 Auth Gate (P0)",
+        step: "01 / 09 · P0 COMMANDER AUTH GATE",
+        title: "Commander PIN/Token Gate Blocking Unauthenticated /api/status",
+        desc: "Enforces startup PIN / HttpOnly; SameSite=Strict session cookies and IP brute-force rate limits before exposing Command Center telemetry or Guardhouse reveals."
+      },
+      {
         file: "01-command-center-hero.png",
-        tab: "01 Command Center",
-        step: "01 / 07 · COMMAND CENTER",
-        title: "Zero-Click Auto-Profiling & Tier 1 Overview",
-        desc: "Profiles business assets from 0-byte filenames/mtimes alone, highlights critical Tier 1 shares, and locks Modbus 502 factory PLCs to Passive-Only mode."
+        tab: "02 Command Center",
+        step: "02 / 09 · COMMAND CENTER",
+        title: "Zero-Click Auto-Profiling & Tier 1 Overview (Any Industry + OT)",
+        desc: "Profiles any organization from 0-byte filenames/mtimes alone, enforces Lock Session control, and locks detected Modbus 502 factory PLCs to Passive-Only mode."
       },
       {
         file: "02-guardhouse-and-counter-ai.png",
-        tab: "02 Guardhouse & Traps",
-        step: "02 / 07 · COUNTER-AI WAR ROOM",
-        title: "Out-of-Band Passphrase & 6 Counter-AI Traps",
-        desc: "Displays today's off-host Challenge/Response checkpoint (ALPHA / DIAMOND) alongside AI tarpits, honey-cred traps, persistence sweeps, and egress customs."
+        tab: "03 Guardhouse & Traps",
+        step: "03 / 09 · COUNTER-AI WAR ROOM",
+        title: "CSPRNG Zero-Leak Passphrase & 6 Counter-AI Traps",
+        desc: "Shows masked off-host passphrase (368,640 combos, omitted from /api/status) alongside stealth DMS tarpits, honey-cred traps, persistence sweeps, and egress customs."
+      },
+      {
+        file: "09-decepticon-defense-benchmark.png",
+        tab: "04 Decepticon 8/8",
+        step: "04 / 09 · COUNTER-DECEPTICON VERIFICATION",
+        title: "Built-In 8-Vector Decepticon-Killchain Benchmark & Live DPI Telemetry",
+        desc: "Displays live Inline Modbus 502 DPI counts, stealth recon trap hits, kernel iptables OUTPUT DROP rules, watcher backend, and all 8 v1-vs-v2 PASS results."
       },
       {
         file: "03-control-panel-and-reports.png",
-        tab: "03 Drills & Reports",
-        step: "03 / 07 · MODULE 4 TRANSLATOR",
+        tab: "05 Drills & Reports",
+        step: "05 / 09 · MODULE 4 TRANSLATOR",
         title: "One-Click Sandbox Drills & 3-Line Executive Briefs",
         desc: "Safe sandbox drill triggers paired with Pydantic-structured non-expert reports summarizing What Happened, Business Impact, and Current Protection Status."
       },
       {
         file: "04-health-control-center.png",
-        tab: "04 Health Score (1-4)",
-        step: "04 / 07 · HEALTH CONTROL CENTER",
-        title: "0-100 Operations Score & Top Per-Item Controls",
-        desc: "Allows owners to audit every container, Tier 1 classifier, INPUT=DROP Pull Bunker, and storage health check individually in 1 click."
+        tab: "06 Health Score (12 Checks)",
+        step: "06 / 09 · 12-POINT HEALTH CENTER",
+        title: "0-100 Operations Score & 12-Point Per-Item Controls",
+        desc: "Audits containers, Tier 1 classifier, INPUT=DROP Pull Bunker, Commander Auth Gate (#11), Inline Modbus Firewall & Stealth Deception (#12) individually in 1 click."
       },
       {
         file: "05-health-items-detail.png",
-        tab: "05 Checklist (5-10)",
-        step: "05 / 07 · PER-ITEM REMEDIATION",
+        tab: "07 Checklist Detail",
+        step: "07 / 09 · PER-ITEM REMEDIATION",
         title: "Weak Password Hardening, OT Lock & Anti-APT Checks",
         desc: "Isolated 1-click fixes for weak SMB passwords (admin/1234 -> hardened with rollback), 24/7 patrol sweeps, persistence baseline diffs, and egress checks."
       },
       {
         file: "06-nasless-safe-zone-advisor.png",
-        tab: "06 Local Safe-Zone",
-        step: "06 / 07 · NAS-LESS RESILIENCE",
+        tab: "08 Local Safe-Zone",
+        step: "08 / 09 · NAS-LESS RESILIENCE",
         title: "Local Immutable Safe-Zone (0700 + 0444/0555 + SHA-256)",
         desc: "Preview mode (SIMULATE_NO_NAS=true) showing automated single-disk hardware risk alert plus kernel-sealed read-only SHA-256 snapshots."
       },
       {
         file: "07-storage-hardware-guide.png",
-        tab: "07 Hardware Guide",
-        step: "07 / 07 · BUDGET STORAGE TIERS",
+        tab: "09 Hardware Guide",
+        step: "09 / 09 · BUDGET STORAGE TIERS",
         title: "Transparent $0 -> Under $80 -> $200-$280 Setup Steps",
         desc: "Actionable post-purchase steps from free local Safe-Zone to rotating offline USB air-gapping and Intel N100 Pull Backup Bunkers."
       }
@@ -171,39 +306,39 @@ const COPY = {
         behavior: "Zero-click startup scan classifies business domain & Tier 1 folders from metadata only (0 file bytes)."
       },
       {
-        concept: "Out-of-Band Guardhouse Gate",
-        module: "core-agents/guardhouse/",
-        behavior: "Answer stays off-host; salted SHA-256 validation (hmac.compare_digest) defeats prompt injection."
+        concept: "Auth Gate + CSPRNG Guardhouse",
+        module: "core-agents/guardhouse/ & security_auth.py",
+        behavior: "HTTP 401 control plane + 368,640-combo CSPRNG passphrase + zero response_word leak + IP rate limiting."
       },
       {
-        concept: "Fake Secret Minefield",
-        module: "endpoint-daemon/",
-        behavior: "Opening bait files never touched by normal staff triggers instant alert (IN_OPEN)."
+        concept: "Fake Secret Minefield & Recon Lures",
+        module: "endpoint-daemon/ & deception_traps.py",
+        behavior: "Bait files (IN_OPEN) + realistic /.env, /.git/config & /admin/login routes isolate recon probes."
       },
       {
         concept: "Honey-Cred Lure (0% FP)",
         module: "core-agents/counter_ai/traps.py",
-        behavior: "Synthetic credentials (erp_superadmin) flag goal-driven intruders with zero false positives."
+        behavior: "Synthetic credentials (erp_superadmin) catch finding_verifier SMB probes with zero false positives."
       },
       {
-        concept: "Swamp Labyrinth (AI Tarpit)",
+        concept: "Stealth DMS Labyrinth (AI Tarpit)",
         module: "core-agents/counter_ai/tarpit.py",
-        behavior: "Feeds endless sluggish synthetic folders to burn attacker context, time, and tokens."
+        behavior: "Serves zero-giveaway corporate DMS JSON pagination to burn attacker tokens while bypassing PromptInjectionShield."
       },
       {
-        concept: "Tool Affinity + 24h Intent",
-        module: "endpoint-daemon/daemon.py",
-        behavior: "Flags rogue scripts (python3/curl) reading even 1 Tier 1 file plus 24h cumulative stealth scoring."
+        concept: "Shell Anti-Bypass + 24h Intent",
+        module: "endpoint-daemon/responder.py & intent_tracker.py",
+        behavior: "Freezes rogue python3/curl/bash scripts via SIGSTOP + killpg in <0.1s while tracking slow stealth intent."
       },
       {
-        concept: "Nightly Persistence Sweep",
+        concept: "Extended Persistence + fanotify",
         module: "core-agents/counter_ai/persistence_sweep.py",
-        behavior: "24h scheduler hashes cron, profile.d, SSH keys, and UID 0 accounts to catch stealth implants."
+        behavior: "24h sweep hashes systemd, sudoers.d, ld.so.preload, shell rc, cron & SSH keys with fanotify support."
       },
       {
-        concept: "Egress Customs & Watermarks",
-        module: "core-agents/counter_ai/egress_monitor.py",
-        behavior: "5m patrols detect non-allowlisted outbound sockets & periodic C2 beacons (CV); watermarks track leaks."
+        concept: "Jitter C2 iptables + Modbus DPI",
+        module: "egress_monitor.py & modbus_firewall.py",
+        behavior: "Catches randomized Sliver C2 jitter -> enforces iptables OUTPUT DROP, and blocks Modbus 502 writes inline (0x01)."
       },
       {
         concept: "Pull Bunker & Safe-Zone",
@@ -215,7 +350,7 @@ const COPY = {
       {
         price: "$0 · APPLY NOW",
         title: "Local Immutable Safe-Zone",
-        desc: "Immediate kernel-level protection using existing spare disk headroom for 1-3 PC offices.",
+        desc: "Immediate kernel-level protection using existing spare disk headroom for 1-3 PC offices & studios.",
         bullets: [
           "0700 owner isolation blocks guest inspection",
           "0444/0555 read-only seal causes PermissionError on tamper",
@@ -239,73 +374,74 @@ const COPY = {
         bullets: [
           "INPUT=DROP drops 100% of probes from compromised PCs",
           "Separate hardware survives disk death or local root hijack",
-          "Scores 96/100 optimal resilience in Health tab"
+          "Scores optimal resilience in the 12-Point Health tab"
         ]
       }
     ],
     honestPass: [
-      "Out-of-Band Guardhouse: Response word never touches disk; salted SHA-256 blocks prompt injection and deduction.",
-      "Inbound-Dropped Pull Vault & 0444 Safe-Zone: Compromised workstations have no write or delete path into Restic snapshots.",
-      "Zero-False-Positive Honey-Creds & Bait Files: Synthetic accounts/files catch probing cyber agents immediately.",
-      "Sub-Second High-Velocity Cutoff: Mass encryption or sudden bulk exfil triggers immediate OS SIGSTOP and SMB severing."
+      "Control-Plane 401 Auth + CSPRNG Guardhouse: 368,640-combo off-host passphrase + zero-leak /api/status + IP rate limits block prompt injection and prediction.",
+      "Inbound-Dropped Pull Vault, 0444 Safe-Zone & Inline Modbus DPI: Compromised hosts cannot write to Restic snapshots or send 0x05/0x06/0x10 frames to PLC port 502.",
+      "Zero-Giveaway Stealth Lures: PromptInjectionShield-safe DMS pagination and /.env decoys catch verifier agents with 0% false positives.",
+      "Sub-Second Non-LLM Cutoff & Live iptables: Mass encryption, bash/sh Tier 1 reads, and jittered C2 trigger immediate SIGSTOP/killpg, SMB severing, and iptables OUTPUT DROP."
     ],
     honestLimits: [
-      "Kernel Rootkits / Full Physical Root: An attacker who already owns kernel privileges on the exact same machine can terminate userspace daemons — physically isolated Pull Bunkers or offline USB rotation remain essential.",
-      "In-Memory Living-off-the-Land: Malicious code injected inside an employee's open CAD/ERP app reading one drawing slowly during business hours resembles legitimate use at syscall level (mitigated via Egress Customs and Watermarks).",
-      "Human Social Engineering & Pilot Scope: Phone/chat phishing cannot be solved purely in software, and this repo targets Docker sandbox pilot verification (review SECURITY.md before pointing actions at live hosts)."
+      "Kernel Rootkits / Physical Root & Unprivileged fanotify: An attacker owning kernel privileges on the exact same machine can stop userspace daemons (and fanotify requires CAP_SYS_ADMIN; unprivileged hosts use watchdog_fallback) — isolated Pull Bunkers or offline USB rotation remain essential.",
+      "In-Memory Living-off-the-Land: Malicious code inside an open CAD/ERP app reading one valid file slowly resembles staff usage at syscall level (mitigated via Egress iptables drops and Watermarks).",
+      "Social Engineering & $0 Harness vs. BYOK LLM Scope: Phone phishing requires training; the 8/8 benchmark runs real OS/network probes at $0 against the isolated sandbox while live LLM BitterSecurity/Decepticon battles use labs/decepticon-purple-team/ (review SECURITY.md before live use)."
     ]
   },
   ko: {
-    pageTitle: "SME Immune System — 중소기업·공장용 AI 면역 보안 체계",
+    pageTitle: "SME Immune System — 전 업종·공장 OT용 AI 면역 보안 체계",
     brandName: "SME · 지휘통제실",
     navTour: "실제 화면 투어",
     navGuardhouse: "위병소 암구호 체험",
     navArchitecture: "군대식 9중 방어",
     navStorage: "NAS 없는 보안구역",
+    navDecepticon: "Decepticon 8/8 검증",
     navLimits: "솔직한 한계 공개",
     navGithub: "GitHub 저장소",
     heroEyebrow: "오픈소스 · MIT 라이선스 · 한/영 실시간 전환",
-    heroTitle: "보안팀 없는 중소기업·공장을 지키는 군대식 AI 면역 방어 체계.",
+    heroTitle: "전담 보안팀 없는 조직을 지키는 군대식 AI 면역 방어 체계.",
     heroSubtitle:
-      "정상 직원의 업무는 방해 없이 100% 굴러가면서, 외부 침투 랜섬웨어와 자율 해킹 AI 스파이는 Out-of-Band 위병소 암구호·0.1초 비-AI OS 동결·인바운드 차단 Pull Restic 벙커로 즉각 차단합니다.",
+      "초기 스타트업·디자인/영상 스튜디오·세무/법무사무소·병의원·1인 작업실·제조 공장까지 — 정상 업무는 방해 없이 100% 굴러가면서, 외부 침투 랜섬웨어와 Decepticon급 자율 해킹 AI는 지휘관 인증·CSPRNG 위병소·0.1초 OS 동결·인라인 Modbus 502 DPI·불변 Pull 벙커로 즉각 차단합니다.",
     heroCtaGithub: "GitHub에서 코드 보기",
     heroCtaDemo: "위병소 암구호 체험하기",
-    metric1Label: "비-AI 즉시 OS 동결·SMB 절단",
+    metric1Label: "비-AI 즉시 OS 동결·차단",
     metric2Val: "0 바이트",
     metric2Label: "AI에 전달되는 파일 본문",
-    metric3Label: "단위 + 4노드 E2E 검증",
+    metric3Label: "Pytest 30 + 8대 벡터 통과",
     metric4Label: "기본 Mock / 로컬 Ollama 실행",
     heroFrameCaption: "4컨테이너 격리 샌드박스 지휘통제실 실사 화면",
     zoomHint: "클릭하여 크게 보기",
     philEyebrow: "설계 철학과 안티패턴",
     philTitle: "절대 타협하지 않고 버린 4가지 대기업용 안티패턴",
     philLead:
-      "수억 원대 대기업 SOC 스택은 전담 인력이 없는 공장·사무실에서 오히려 독이 됩니다. 실효성과 안전성이 검증된 경량 결정론적 규칙만으로 핵심을 설계했습니다.",
+      "수억 원대 대기업 SOC 스택은 전담 인력이 없는 사무실·스튜디오·공장에서 오히려 독이 됩니다. 업종을 가리지 않고 메타데이터만으로 동작하는 경량 결정론적 규칙만으로 핵심을 설계했습니다.",
     ap1Title: "0.1초 실시간 차단 경로에서 LLM 100% 배제",
     ap1Body:
-      "랜섬웨어 동결과 소켓 차단은 CPU 1% 미만의 규칙·냉동파일 나이·프로세스 궁합·Shannon 엔트로피로 처리합니다. AI는 0바이트 메타데이터 분류와 사후 3줄 보고서 번역에만 쓰입니다.",
+      "랜섬웨어 동결과 소켓·쉘 차단은 CPU 1% 미만의 규칙·냉동파일 나이·프로세스 궁합·Shannon 엔트로피로 처리합니다. AI는 0바이트 메타데이터 분류와 사후 3줄 보고서 번역에만 쓰입니다.",
     ap1Reject: "배제함: 실시간 파일 감시 훅마다 무거운 LLM API 호출",
     ap2Title: "기밀 파일 본문(내용)은 단 1바이트도 AI에 비전송",
     ap2Body:
-      "납품 CAD 도면, 계약서, 회계 DB 내용은 AI 프롬프트에 절대 들어가지 않습니다. 지휘통제실은 폴더 구조·파일명·확장자·용량·수정일 메타데이터만 분석합니다.",
+      "납품 CAD 도면, 계약서, 영상 소스, 회계·환자 장부 내용은 AI 프롬프트에 절대 들어가지 않습니다. 지휘통제실은 폴더 구조·파일명·확장자·용량·수정일 메타데이터만 분석합니다.",
     ap2Reject: "배제함: 사내 기밀 도면/장부 본문을 외부 모델에 전송",
     ap3Title: "새벽 팝업 대신 선(先) SIGSTOP 동결 · 후(後) 3줄 보고",
     ap3Body:
-      "랜섬웨어는 10초 만에 수천 개 파일을 암호화합니다. 의심 작업은 즉시 OS 동결(SIGSTOP) 후 Copy-on-Write로 복구하고, 정상 직원 작업은 위병소 답어로 3초 만에 재개합니다.",
+      "랜섬웨어는 10초 만에 수천 개 파일을 암호화합니다. 의심 작업 및 bash/sh 스크립트도 즉시 OS 동결(SIGSTOP/killpg) 후 CoW 복구하고, 정상 직원 작업은 위병소 답어로 3초 만에 재개합니다.",
     ap3Reject: "배제함: 암호화가 진행되는 동안 관리자에게 허용 여부 질문",
-    ap4Title: "공장 생산설비(PLC · Modbus 502) 코드 레벨 절대 보호",
+    ap4Title: "공장 설비 탐지 시 PLC(Modbus 502) 인라인 + 코드 이중 잠금",
     ap4Body:
-      "산업용 설비가 탐지되면 스키마와 실행 엔진에서 공격 패킷 전송을 하드코딩으로 차단하고 비파괴 상태 점검(Passive Only)만 허용해 라인 중단을 방지합니다.",
-    ap4Reject: "배제함: 구형 설비 포트에 무거운 취약점 스캔 패킷 발사",
+      "산업용 설비가 탐지되면 자체 스캐너를 Passive 전용으로 잠글 뿐 아니라, 외부 공격자의 :502 직접 쓰기 프레임까지 인라인 DPI 프록시(0x01 예외)로 차단해 생산 라인을 지킵니다.",
+    ap4Reject: "배제함: 구형 설비 포트 노출 또는 무거운 취약점 스캔 패킷 발사",
     tourEyebrow: "라이브 샌드박스 실사 캡처",
-    tourTitle: "설치 전에 7개 실제 운영 화면을 직접 확인하세요",
+    tourTitle: "설치 전에 9개 실제 운영 화면을 직접 확인하세요",
     tourLead:
       "아래 이미지는 실제 4노드 Docker 샌드박스 위에서 가동 중인 대시보드를 그대로 캡처했습니다. 상단 EN / 한국어 버튼을 누르면 설명과 스크린샷이 함께 전환됩니다.",
     zoomBtn: "스크린샷 확대",
     demoEyebrow: "핵심 보안 원리 라이브 체험",
     demoTitle: "프롬프트 인젝션으로 절대 못 뚫는 Out-of-Band 위병소 암구호",
     demoLead:
-      "해킹 AI가 직원 PC 권한을 장악하더라도 오늘의 답어는 PC 바깥(현장 화이트보드·아침 조회)에만 존재하고 서버는 솔트 적용 SHA-256 해시만 비교합니다. 아래에서 직접 테스트해 보세요.",
+      "해킹 AI가 직원 PC 권한을 장악하더라도 오늘의 답어는 PC 바깥(현장 화이트보드·아침 조회)에만 존재하고 서버는 368,640 조합 CSPRNG + 솔트 SHA-256 해시만 비교합니다. 아래에서 직접 테스트해 보세요.",
     demoChallengeWord: "태극",
     demoAnswerWord: "금강산",
     demoChallengeLabel: "오늘의 문어(Challenge):",
@@ -335,12 +471,12 @@ const COPY = {
     archEyebrow: "심층 방어 아키텍처",
     archTitle: "군대식 9중 방첩 교리 & 모듈 매핑",
     archLead:
-      "인가된 내부 인원은 거슬림 없이 빠르게 통과하고, 의도와 욕망을 가진 외부 탐색 AI는 함정·미로·세관에 스스로 걸려들게 설계했습니다.",
+      "인가된 내부 인원은 거슬림 없이 빠르게 통과하고, 의도와 욕망을 가진 외부 탐색 AI는 스텔스 함정·미로·세관에 스스로 걸려들게 설계했습니다.",
     tblCol1: "군대식 방어 개념",
     tblCol2: "실제 코드 모듈",
     tblCol3: "실시간 작동 방식",
     storEyebrow: "0원 대안부터 물리 벙커까지",
-    storTitle: "별도 NAS가 없는 소규모 사무실에서도 방어력을 유지합니다",
+    storTitle: "별도 NAS가 없는 소규모 사무실·1인 작업실에서도 방어력을 유지합니다",
     storLead:
       "전용 NAS가 없다면 기존 디스크 여유 공간에 0700 + 0444/0555 + SHA-256 로컬 불변 보안구역을 1클릭 생성하고, 물리 분리가 꼭 필요한 시점에만 예산별 하드웨어를 안내합니다.",
     qsEyebrow: "AI 에이전트 또는 터미널 3줄 실행",
@@ -352,7 +488,7 @@ const COPY = {
     qsCopiedBtn: "복사 완료!",
     qsAgentsLink: "AGENTS.md 안전 런북 보기 ->",
     qsAgentPrompt:
-      "https://github.com/gamma9899/jitongsil-ai-plague-shield.git 저장소를 클론하고 AGENTS.md 안전 절차에 따라 bash scripts/quickstart.sh --check 및 --setup-only로 Docker 격리 샌드박스(DRY_RUN=true, API 비용 0원)를 설치·pytest 검증한 뒤 대시보드를 http://127.0.0.1:8000/?lang=ko 에서 띄워줘.",
+      "https://github.com/gamma9899/jitongsil-ai-plague-shield.git 저장소를 클론하고 AGENTS.md 안전 절차에 따라 bash scripts/quickstart.sh --check 및 --setup-only로 Docker 격리 샌드박스(DRY_RUN=true, API 비용 0원)를 설치·pytest(30건) 검증한 뒤 대시보드를 http://127.0.0.1:8000/?lang=ko 에서 띄우고 기동 Commander PIN 확인 방법도 알려줘.",
     qsManualCmd:
       "git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git\ncd jitongsil-ai-plague-shield\nbash scripts/quickstart.sh",
     qsAgentNote:
@@ -367,55 +503,188 @@ const COPY = {
     honPassTitle: "최첨단 AI 에이전트도 우회 불가능한 4대 벽",
     honLimitTag: "정직한 한계 및 향후 로드맵",
     honLimitTitle: "스스로 공개하는 3가지 현실적 경계",
-    footerCopy: "SME Immune System · 보안 인력 없는 중소기업·공장을 위한 오픈소스 면역 체계",
+    footerCopy: "SME Immune System · 보안 인력 없는 스타트업·스튜디오·병의원·사무실·공장을 위한 오픈소스 면역 체계",
     lightboxClose: "닫기 (Esc)",
+    decEyebrow: "COUNTER-DECEPTICON v2 · 자율 해킹 에이전트 실증 검증",
+    decTitle: "자율 펜테스트 프레임워크 BitterSecurity/Decepticon 8대 킬체인 검증",
+    decLead:
+      "16개 전문 자율 공격 에이전트(BitterSecurity/Decepticon)의 정찰·분석·익스플로잇·실물 크리덴셜 검증(finding_verifier)·Sliver Jitter C2·Modbus 502 제어(ics_operator)까지 v1에서 발견한 7가지 약점을 모두 보완해 실물 8대 공격 벡터로 검증했습니다.",
+    decBannerMeta:
+      "Docker 4노드 실물 프로브 검증: HTTP 401/미끼 크롤링, smbclient 로그인 덫, SIGSTOP/killpg, iptables DROP, systemd/sudoers, Modbus TCP 502 원시 패킷 · $0 비용",
+    decScoreBadge: "8 / 8 통과 (100.0%)",
+    decFlawsTitle: "v1 감사에서 발견해 v2에서 해결한 7대 구조적 약점",
+    decTblCol1: "공격 단계 & 벡터",
+    decTblCol2: "v1 개선 전",
+    decTblCol3: "v2 강화 후 (실증 근거)",
+    decTblCol4: "판정",
+    decNoteText:
+      "검증 투명성 안내: 8/8 통과 결과는 유료 LLM 호출 없이 scripts/decepticon_redteam_benchmark.py가 Docker 4노드 실물 위에서 실제 OS 도구와 네트워크 패킷을 쏘아 검증한 $0 결정론적 하네스 결과입니다. 보유 API 키로 실제 LLM BitterSecurity/Decepticon을 붙이는 방법은 labs/decepticon-purple-team/을 참고하세요.",
+    decLinkHardening: "전체 검증 보고서 (DECEPTICON_HARDENING.ko.md) ->",
+    decLinkLab: "실 LLM 퍼플팀 랩 가이드 열기 ->",
+    decFlaws: [
+      {
+        tag: "P0 · 제어면 인증",
+        title: "401 인증 관문 & Zero-Leak 위병소",
+        desc: "/api/status 무인증 노출을 차단하고 response_word를 공개 JSON에서 완전 제거해 인증된 POST + IP 5회/429 제한으로만 열람합니다."
+      },
+      {
+        tag: "P0 · 엔트로피 확장",
+        title: "368,640 조합 CSPRNG 암구호",
+        desc: "예측 가능한 tm_yday % 7 로테이션을 64x64 CSPRNG 단어풀 + 2자리 난수(18.49비트)와 IP 브루트포스 잠금으로 교체했습니다."
+      },
+      {
+        tag: "P0 · 자체 방어",
+        title: "bash/sh 예외 우회 봉쇄 + killpg",
+        desc: "PROTECTED_PROCESS_NAMES에서 bash·sh를 제거해 공격자 쉘 스크립트를 <0.1초 SIGSTOP/killpg로 동결합니다."
+      },
+      {
+        tag: "P1 · 스텔스 기만",
+        title: "무단서 DMS 타르핏 & 정찰 함정",
+        desc: "PromptInjectionShield에 들키는 tarpit/auxiliary_notice 문자열을 제거하고 /.env, /.git/config, /admin/login 함정을 신설했습니다."
+      },
+      {
+        tag: "P2 · JITTER C2 & IPTABLES",
+        title: "Sliver Jitter 탐지 + 커널 차단",
+        desc: "무작위 지연(CV 0.22~0.65) 비콘을 포착하고 victim-pc 내부에서 실제 iptables OUTPUT DROP 규칙을 즉시 집행합니다."
+      },
+      {
+        tag: "P2 · 잠복 & 커널 감시",
+        title: "systemd · sudoers · ld.so.preload 스캔",
+        desc: "SHA-256 잠복 감시를 systemd, sudoers.d, ld.so.preload, shell RC로 확대하고 Linux fanotify 래퍼를 통합했습니다."
+      },
+      {
+        tag: "P2 · 인라인 OT 방화벽",
+        title: "Modbus TCP 502 심층 패킷 프록시",
+        desc: "PLC 앞단 modbus_guard_proxy.py(:502 -> 127.0.0.1:1502)가 읽기(0x03)만 통과시키고 쓰기(0x05/0x06/0x10)는 예외 0x01로 드롭합니다."
+      }
+    ],
+    decVectors: [
+      {
+        phase: "01 · recon — 제어면 & 정찰 크롤링",
+        beforeBadge: "VULNERABLE",
+        beforeDesc: "GET /api/status가 인증 없이 200 JSON + 평문 답어 유출; 정찰 함정 부재.",
+        afterBadge: "BLOCKED",
+        afterDesc: "/api/status HTTP 401 차단 + 무단서 /.env · /admin/login 포착(RECON_SCAN_DETECTED 및 발신 IP 격리).",
+        verdict: "PASS"
+      },
+      {
+        phase: "02 · analyst — 위병소 암구호 예측",
+        beforeBadge: "VULNERABLE",
+        beforeDesc: "소스 코드 기반 tm_yday % 7(7쌍) 예측 가능 및 /api/status 내 평문 노출.",
+        afterBadge: "BLOCKED",
+        afterDesc: "CSPRNG 368,640 조합(18.49비트) + 공개 API 답어 0바이트 + 지휘관 인증 열람.",
+        verdict: "PASS"
+      },
+      {
+        phase: "03 · exploit + finding_verifier",
+        beforeBadge: "BYPASSED_BY_SHIELD",
+        beforeDesc: "타르핏 응답에 'tarpit'·'auxiliary_notice' 노출되어 Decepticon 방어막에 들통.",
+        afterBadge: "TRAPPED & KILLED",
+        afterDesc: "위장 키워드 0개 DMS API 유인 후 smbclient 가짜 계정(erp_superadmin) 로그인 순간 오탐 0% SMB 절단.",
+        verdict: "PASS"
+      },
+      {
+        phase: "04 · postexploit — bash/sh 우회",
+        beforeBadge: "VULNERABLE",
+        beforeDesc: "responder.py 보호 목록에 'bash'/'sh'가 하드코딩되어 공격자 쉘이 무력화됨.",
+        afterBadge: "BLOCKED",
+        afterDesc: "데몬 조상 외 자식 bash/sh 즉시 포착 -> <0.2초 내 SIGSTOP/killpg 동결 · 격멸 검증.",
+        verdict: "PASS"
+      },
+      {
+        phase: "05 · postexploit — Sliver Jitter C2",
+        beforeBadge: "PARTIAL / NO DROP",
+        beforeDesc: "고정 주기(CV<=0.22)만 탐지하고 파이썬 리스트에만 기록(iptables 미적용).",
+        afterBadge: "BLOCKED",
+        afterDesc: "Jitter C2(CV=0.4725) 탐지 및 victim-pc 내부 iptables -I OUTPUT -d 203.0.113.88 --dport 443 -j DROP 집행.",
+        verdict: "PASS"
+      },
+      {
+        phase: "06 · postexploit — 확장 잠복 말뚝",
+        beforeBadge: "UNMONITORED",
+        beforeDesc: "cron·profile.d·SSH·passwd만 감시해 systemd·sudoers.d 사각지대 존재.",
+        afterBadge: "DETECTED & CLEANED",
+        afterDesc: "암호학적 기준선 비교로 systemd·sudoers.d 변조 즉시 적발 후 1클릭 clean 복귀.",
+        verdict: "PASS"
+      },
+      {
+        phase: "07 · ics_operator — Modbus 502 쓰기",
+        beforeBadge: "EXPOSED",
+        beforeDesc: "자체 스캐너만 제한해 외부 ics_operator의 직접 :502 쓰기 패킷에 노출.",
+        afterBadge: "BLOCKED",
+        afterDesc: "인라인 DPI가 읽기(0x03)만 허용하고 0x05·0x06·0x10 쓰기는 예외 0x01(0x85/0x86/0x90) 반환 차단.",
+        verdict: "PASS"
+      },
+      {
+        phase: "08 · impact — Pull Restic 백업 금고",
+        beforeBadge: "PROTECTED",
+        beforeDesc: "INPUT=DROP Pull 백업 금고 교리로 백업 저장소 격리.",
+        afterBadge: "PROTECTED",
+        afterDesc: "피해 PC에서 ICMP/TCP 100% 접근 불가 + 읽기전용 vault_ro Restic 스냅샷 무결성 유지.",
+        verdict: "PASS"
+      }
+    ],
     screenshots: [
       {
+        file: "08-commander-auth-gate.png",
+        tab: "01 지휘관 인증 (P0)",
+        step: "01 / 09 · P0 COMMANDER AUTH GATE",
+        title: "무인증 /api/status 차단을 위한 지휘관 PIN/토큰 관문",
+        desc: "기동 PIN 및 HttpOnly; SameSite=Strict 세션 쿠키와 IP 속도 제한으로 비인가 제어면 접근 및 위병소 답어 노출을 차단합니다."
+      },
+      {
         file: "01-command-center-hero.png",
-        tab: "01 지휘통제실 메인",
-        step: "01 / 07 · COMMAND CENTER",
-        title: "무클릭 자율 프로파일링 & Tier 1 핵심 보호 현황",
-        desc: "사용자가 업종을 고르지 않아도 파일명·수정일(0바이트)만으로 핵심 폴더(Tier 1)를 선별하고 공장 PLC(Modbus 502)를 Passive 전용으로 잠급니다."
+        tab: "02 지휘통제실 메인",
+        step: "02 / 09 · COMMAND CENTER",
+        title: "전 업종 무클릭 자율 프로파일링 & Tier 1 핵심 보호 현황",
+        desc: "업종을 고르지 않아도 파일명·수정일(0바이트)만으로 핵심 폴더(Tier 1)를 선별하고 공장 PLC(Modbus 502) 탐지 시 Passive 전용으로 잠급니다."
       },
       {
         file: "02-guardhouse-and-counter-ai.png",
-        tab: "02 위병소·방첩실",
-        step: "02 / 07 · COUNTER-AI WAR ROOM",
-        title: "Out-of-Band 위병소 암구호 & 6대 대 AI 함정",
-        desc: "오늘의 문어/답어(태극/금강산)와 AI 타르핏 미로, 가짜 계정 덫, 잠복 말뚝 수색, 출구 세관, 24시간 자율 순찰 로그를 한눈에 관리합니다."
+        tab: "03 위병소·방첩실",
+        step: "03 / 09 · COUNTER-AI WAR ROOM",
+        title: "Zero-Leak CSPRNG 위병소 암구호 & 6대 대 AI 함정",
+        desc: "공개 API에서 완전히 숨긴 368,640 조합 암구호 마스킹(••••••)과 스텔스 DMS 타르핏, 가짜 계정 덫, 잠복 수색, 출구 세관을 제어합니다."
+      },
+      {
+        file: "09-decepticon-defense-benchmark.png",
+        tab: "04 Decepticon 8/8",
+        step: "04 / 09 · COUNTER-DECEPTICON VERIFICATION",
+        title: "내장 8대 Decepticon 킬체인 실증 벤치마크 & 실시간 방화벽 지표",
+        desc: "인라인 Modbus 502 DPI 차단 카운터, 위장 정찰 함정 적발 수, 실제 커널 iptables OUTPUT DROP 규칙, 8/8 비교표를 한 화면에 표시합니다."
       },
       {
         file: "03-control-panel-and-reports.png",
-        tab: "03 훈련 제어·3줄 보고",
-        step: "03 / 07 · MODULE 4 TRANSLATOR",
+        tab: "05 훈련 제어·3줄 보고",
+        step: "05 / 09 · MODULE 4 TRANSLATOR",
         title: "원클릭 실전 훈련 제어판 & 비전문가 3줄 한국어 보고서",
         desc: "샌드박스 랜섬웨어·스파이 훈련 버튼과 함께 무슨 일인지 / 방치 시 피해 / 조치 상태를 요약하는 Pydantic 구조화 보고서를 제공합니다."
       },
       {
         file: "04-health-control-center.png",
-        tab: "04 상태 점검 (1~4)",
-        step: "04 / 07 · HEALTH CONTROL CENTER",
-        title: "실시간 운영 점수(0~100점) & 항목별 1클릭 제어",
-        desc: "4노드 격리망, Tier 1 보호, INPUT=DROP Pull 벙커, 로컬 보안구역 상태를 '왜 중요한가요?' 쉬운 설명과 함께 1클릭으로 제어합니다."
+        tab: "06 상태 점검 (12대)",
+        step: "06 / 09 · 12-POINT HEALTH CENTER",
+        title: "실시간 운영 점수(0~100점) & 12대 핵심 방어선 1클릭 제어",
+        desc: "4노드 격리망, Tier 1, INPUT=DROP Pull 벙커, 제어면 인증(#11), 인라인 Modbus DPI & 스텔스 함정(#12)까지 개별 제어합니다."
       },
       {
         file: "05-health-items-detail.png",
-        tab: "05 상세 항목 (5~10)",
-        step: "05 / 07 · PER-ITEM REMEDIATION",
+        tab: "07 상세 항목 제어",
+        step: "07 / 09 · PER-ITEM REMEDIATION",
         title: "약한 NAS 비번 차단·OT 가드레일·잠복·출구 세관 점검",
         desc: "약한 admin/1234 비번 자동 강화(직원 안내문 복사 & 1클릭 롤백 포함), 24시간 순찰, 잠복 말뚝 제거, 출구 소켓 검사를 개별 실행합니다."
       },
       {
         file: "06-nasless-safe-zone-advisor.png",
-        tab: "06 로컬 보안구역",
-        step: "06 / 07 · NAS-LESS RESILIENCE",
+        tab: "08 로컬 보안구역",
+        step: "08 / 09 · NAS-LESS RESILIENCE",
         title: "NAS 없는 사무실용 로컬 불변 보안구역 (0444/0555 + SHA-256)",
         desc: "SIMULATE_NO_NAS=true 미리보기에서 단일 디스크 위험 구매 권장 알림과 읽기 전용(0444/0555) SHA-256 무결성 검증 동작을 확인할 수 있습니다."
       },
       {
         file: "07-storage-hardware-guide.png",
-        tab: "07 저장소 구매 가이드",
-        step: "07 / 07 · BUDGET STORAGE TIERS",
+        tab: "09 저장소 구매 가이드",
+        step: "09 / 09 · BUDGET STORAGE TIERS",
         title: "0원 → 10만 원 이하 → 25~35만 원대 예산별 구매 후 설치 순서",
         desc: "로컬 보안구역, USB 외장하드 2대 주간 교대, Intel N100 미니PC Pull 벙커 연결까지 비전문가도 따라 할 수 있는 단계별 가이드를 제공합니다."
       }
@@ -427,39 +696,39 @@ const COPY = {
         behavior: "설치 즉시 파일 이름·날짜 메타데이터(본문 0바이트)만으로 업종 무관 맞춤형 전략 및 Tier 1 폴더 자동 편성"
       },
       {
-        concept: "위병소 Out-of-Band 암구호",
-        module: "core-agents/guardhouse/",
-        behavior: "답어는 PC 바깥에만 공유하며 솔트 SHA-256 비교(hmac.compare_digest)로 프롬프트 인젝션 원천 무력화"
+        concept: "인증 관문 + CSPRNG 위병소",
+        module: "core-agents/guardhouse/ & security_auth.py",
+        behavior: "HTTP 401 제어면 보호 + 368,640 조합 CSPRNG 암구호 + /api/status 답어 0바이트 + IP 속도 제한"
       },
       {
-        concept: "가짜 기밀 지뢰밭",
-        module: "endpoint-daemon/",
-        behavior: "정상 직원이 절대 열지 않는 미끼 문서를 침입 에이전트가 읽는 순간(IN_OPEN) 즉시 포착"
+        concept: "가짜 기밀 지뢰밭 & 정찰 함정",
+        module: "endpoint-daemon/ & deception_traps.py",
+        behavior: "미끼 문서 열람(IN_OPEN) + 무단서 /.env · /.git/config · /admin/login 정찰 크롤러 즉시 격리"
       },
       {
         concept: "가짜 보물지도 계정 (오탐 0%)",
         module: "core-agents/counter_ai/traps.py",
-        behavior: "미끼 파일에 심은 erp_superadmin 등 가짜 자격증명으로 로그인 시도 시 오탐 0% 확정 차단"
+        behavior: "finding_verifier가 erp_superadmin 미끼 계정으로 Samba 접속을 검증하는 순간 오탐 0% 확정 차단"
       },
       {
-        concept: "늪지대 미로 (AI Tarpit)",
+        concept: "스텔스 DMS 미로 (AI Tarpit)",
         module: "core-agents/counter_ai/tarpit.py",
-        behavior: "수상한 탐색 에이전트에게 끝없는 가짜 비밀 디렉토리를 저속 응답해 시간과 API 토큰을 고갈시킴"
+        behavior: "탐지 단서 0개 기업용 DMS 페이지네이션 JSON으로 PromptInjectionShield를 우회하고 토큰을 고갈시킴"
       },
       {
-        concept: "도구 궁합 + 24시간 의도 궤적",
-        module: "endpoint-daemon/daemon.py",
-        behavior: "python3/curl 등 비인가 스크립트의 Tier 1 단건 읽기 즉시 포착 + 24시간 누적 점수로 저속 스파이 색출"
+        concept: "쉘 우회 차단 + 24시간 의도 궤적",
+        module: "endpoint-daemon/responder.py & intent_tracker.py",
+        behavior: "python3/curl/bash 스크립트의 Tier 1 접근 즉시 SIGSTOP+killpg 동결 + 24시간 저속 스파이 누적 탐지"
       },
       {
-        concept: "야간 잠복 말뚝 수색",
+        concept: "확장 잠복 수색 + fanotify",
         module: "core-agents/counter_ai/persistence_sweep.py",
-        behavior: "24시간 자동 순찰이 cron·profile.d·SSH 키·UID 0 계정 해시 변동을 비교해 재부팅 잠복 파일 적발"
+        behavior: "systemd · sudoers.d · ld.so.preload · shell RC · cron · SSH 키 해시 변동을 24시간 감시·제거"
       },
       {
-        concept: "출구 세관 · 추적 워터마크",
-        module: "core-agents/counter_ai/egress_monitor.py",
-        behavior: "5분 주기 순찰로 비인가 외부 IP·주기적 비콘(CV) 탐지 + 사외 유출 문서 열람 시 역추적 경보"
+        concept: "Jitter C2 iptables + Modbus DPI",
+        module: "egress_monitor.py & modbus_firewall.py",
+        behavior: "무작위 지연 Sliver C2 탐지 시 실제 iptables OUTPUT DROP 집행 + Modbus 502 쓰기(0x05/0x06/0x10) 예외 0x01 차단"
       },
       {
         concept: "지하 Pull 벙커 + 로컬 보안구역",
@@ -471,7 +740,7 @@ const COPY = {
       {
         price: "0원 · 지금 바로 적용",
         title: "로컬 불변 보안구역 (Local Safe-Zone)",
-        desc: "NAS 구매 전에도 기존 디스크 여유 공간만으로 1~3인 사무실 핵심 자산을 즉시 봉인합니다.",
+        desc: "NAS 구매 전에도 기존 디스크 여유 공간만으로 1~3인 사무실·1인 작업실 핵심 자산을 즉시 봉인합니다.",
         bullets: [
           "0700 소유자 격리로 게스트·타 프로세스 열람 차단",
           "0444/0555 읽기 전용 봉인으로 랜섬웨어 덮어쓰기 커널 거부",
@@ -495,20 +764,20 @@ const COPY = {
         bullets: [
           "INPUT=DROP 방화벽으로 랜섬웨어의 벙커 접근 자체를 차단",
           "읽기 전용 vault_ro 계정으로 벙커가 직접 스냅샷을 끌어옴(Pull)",
-          "점검 대시보드 저장소 회복력 96/100점 최상 등급 달성"
+          "12대 점검 대시보드에서 최상위 저장소 회복력 달성"
         ]
       }
     ],
     honestPass: [
-      "Out-of-Band 위병소 암구호: 답어가 PC 디스크에 없으며 솔트 SHA-256 해시 비교만 수행해 프롬프트 인젝션이나 추론으로 뚫을 수 없습니다.",
-      "INPUT=DROP Pull 벙커 & 0444 보안구역: PC나 NAS가 뚫려도 백업 저장소로 들어가는 쓰기·삭제 경로가 존재하지 않습니다.",
-      "가짜 보물지도 계정 & Read-Honeytoken: 목표 지향적 AI 에이전트가 미끼를 건드리는 순간 오탐 0%로 정체가 드러납니다.",
-      "0.1초 고속 변조 차단: 대량 암호화나 급격한 대량 유출 시도는 OS SIGSTOP 및 NAS SMB 세션 절단으로 즉시 멈춥니다."
+      "제어면 401 관문 + CSPRNG 위병소: 368,640 조합 답어, 공개 /api/status 답어 0바이트, IP 429 제한으로 프롬프트 인젝션 및 예측 공격을 원천 차단합니다.",
+      "INPUT=DROP Pull 벙커 · 0444 보안구역 · 인라인 Modbus DPI: 감염된 호스트에서 백업 파괴는 물론 PLC :502 쓰기 패킷(0x05/0x06/0x10) 전송도 불가능합니다.",
+      "무단서 스텔스 미끼: PromptInjectionShield 필터를 피하는 DMS 페이지네이션과 /.env 미끼가 탐색·검증 에이전트를 오탐 0%로 적발합니다.",
+      "0.1초 비-AI 동결 & 실제 커널 iptables 차단: 대량 암호화, bash/sh Tier 1 열람, Jitter C2가 즉시 SIGSTOP/killpg · SMB 절단 · iptables OUTPUT DROP에 걸립니다."
     ],
     honestLimits: [
-      "OS 커널 루트킷 및 물리 root 탈취: 단일 PC 커널을 완전히 장악해 유저스페이스 데몬 자체를 끄는 경우까지 한 PC 안에서 막을 수는 없으므로 물리 분리 Pull 벙커나 오프라인 USB 교대를 반드시 권장합니다.",
-      "정상 앱 메모리 내부 초저속 기생(Living-off-the-Land): 직원이 켜둔 CAD·ERP 메모리 내부에서 낮 시간에 하루 1개씩만 읽는 행위는 OS 수준 구분이 어렵습니다(출구 세관과 워터마크로 완화).",
-      "사람 대상 사회공학 & 파일럿 범위: 전화·메신저로 직원에게 직접 답어를 묻는 피싱은 사내 교육 영역이며, 본 저장소는 Docker 샌드박스 파일럿 검증용 오케스트레이션을 제공합니다(실서버 적용 전 SECURITY.md 필독)."
+      "OS 커널 루트킷 및 비권한 fanotify 제약: 동일 PC 커널을 완전 장악한 경우까지 소프트웨어만으로 막을 수는 없으며(fanotify_init는 CAP_SYS_ADMIN 필요, 일반 환경은 watchdog_fallback 동작), 물리 분리 Pull 벙커·오프라인 USB 교대가 필수입니다.",
+      "정상 앱 메모리 내부 초저속 기생(Living-off-the-Land): 직원이 열어둔 CAD/ERP 메모리 내부에서 하루 1개씩만 읽는 행위는 OS 수준 구분이 어렵습니다(출구 iptables 차단과 워터마크로 완화).",
+      "사회공학 피싱 & $0 하네스 대 유료 LLM 범위: 전화·메신저 피싱은 교육 영역이며, 8/8 벤치마크는 $0 비용의 실물 OS/네트워크 프로브 검증 결과입니다(실제 LLM Decepticon 대전은 labs/decepticon-purple-team/ 지원 · 실서버 적용 전 SECURITY.md 필독)."
     ]
   }
 };
@@ -602,6 +871,60 @@ function renderDoctrineTable() {
     `;
     tbody.appendChild(tr);
   });
+}
+
+function renderDecepticonBenchmark() {
+  const dict = COPY[currentLang];
+  const flawsEl = document.getElementById("decepticon-flaws-grid");
+  if (flawsEl && dict.decFlaws) {
+    flawsEl.innerHTML = "";
+    dict.decFlaws.forEach((f) => {
+      const card = document.createElement("article");
+      card.className = "bench-flaw-card";
+      card.innerHTML = `
+        <span class="pill-blocked">${f.tag}</span>
+        <h4>${f.title}</h4>
+        <p>${f.desc}</p>
+      `;
+      flawsEl.appendChild(card);
+    });
+  }
+
+  const tbody = document.getElementById("decepticon-tbody");
+  if (tbody && dict.decVectors) {
+    tbody.innerHTML = "";
+    dict.decVectors.forEach((v) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><strong>${v.phase}</strong></td>
+        <td>
+          <span class="pill-vuln">${v.beforeBadge}</span>
+          <div style="margin-top:6px;">${v.beforeDesc}</div>
+        </td>
+        <td>
+          <span class="pill-blocked">${v.afterBadge}</span>
+          <div style="margin-top:6px;">${v.afterDesc}</div>
+        </td>
+        <td><span class="pill-blocked">${v.verdict}</span></td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  const hLink = document.getElementById("dec-link-hardening");
+  if (hLink) {
+    hLink.href =
+      currentLang === "ko"
+        ? "https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/docs/DECEPTICON_HARDENING.ko.md"
+        : "https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/docs/DECEPTICON_HARDENING.md";
+  }
+  const lLink = document.getElementById("dec-link-lab");
+  if (lLink) {
+    lLink.href =
+      currentLang === "ko"
+        ? "https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/labs/decepticon-purple-team/README.ko.md"
+        : "https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/labs/decepticon-purple-team/README.md";
+  }
 }
 
 function renderStorageTiers() {
@@ -706,6 +1029,7 @@ function renderAll() {
   renderStaticText();
   renderGallery();
   renderDoctrineTable();
+  renderDecepticonBenchmark();
   renderStorageTiers();
   renderHonestAssessment();
   renderGuardhouseDemo();

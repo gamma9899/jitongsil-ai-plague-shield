@@ -1,7 +1,10 @@
-"""Persistence Anchor Sweep: detects hidden reboot implants, new crons, profile scripts, and users.
+"""Persistence Anchor Sweep (v2 Expanded): detects reboot implants across 8+ host vectors.
 
-Long-dwell-time intruders establish persistence across reboots. Scanning and diffing
-autostart/account baselines makes covert sleeper agents visible before payload activation.
+Upgrades over v1:
+- Expands coverage beyond cron/profile.d/ssh/UID0 to cover `systemd` unit/timer files,
+  `/etc/ld.so.preload` library hijacking, user shell rc scripts (`/root/.bashrc`),
+  `sudoers.d` privilege escalation drops, and custom SUID/webshell directories.
+- Safely removes sandbox-marked mock implants across all newly covered anchor paths.
 """
 
 from __future__ import annotations
@@ -21,10 +24,26 @@ from shared.schemas import (
     TierLevel,
 )
 
+AnchorCategory = Literal[
+    "cron",
+    "profile_d",
+    "ssh_key",
+    "privileged_user",
+    "systemd",
+    "ld_preload",
+    "shell_rc",
+    "sudoers",
+    "suid_binary",
+    "webshell",
+]
+
 MOCK_IMPLANT_MARKER = "SME_SANDBOX_MOCK_PERSISTENCE_ONLY"
 SANDBOX_MOCK_IMPLANT_PATHS = (
     "/etc/profile.d/99-sme-mock-implant.sh",
     "/etc/periodic/daily/sme-mock-implant",
+    "/etc/systemd/system/sme-mock-implant.service",
+    "/etc/sudoers.d/99-sme-mock-implant",
+    "/etc/ld.so.preload",
 )
 
 
@@ -33,7 +52,7 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 def scan_persistence_anchors_local(
-    dir_map: Dict[Literal["cron", "profile_d", "ssh_key"], Path],
+    dir_map: Dict[AnchorCategory, Path],
     passwd_file: Optional[Path] = None,
 ) -> List[PersistenceAnchor]:
     """Scan local directories/files and hash persistence anchors deterministically."""
@@ -42,7 +61,10 @@ def scan_persistence_anchors_local(
         if not root.exists():
             continue
         if root.is_file():
-            raw = root.read_bytes()
+            try:
+                raw = root.read_bytes()
+            except OSError:
+                continue
             anchors.append(
                 PersistenceAnchor(
                     category=category,
@@ -186,7 +208,7 @@ class PersistenceSweepManager:
 def collect_sandbox_victim_pc_anchors(
     container: str = "sme-victim-pc",
 ) -> List[PersistenceAnchor]:
-    """Read and hash autostart/account anchors inside live sme-victim-pc sandbox container."""
+    """Read and hash expanded autostart/privilege anchors inside sme-victim-pc."""
     script = (
         "import hashlib, json\n"
         "from pathlib import Path\n"
@@ -194,8 +216,14 @@ def collect_sandbox_victim_pc_anchors(
         "scans = [\n"
         "    ('cron', Path('/etc/periodic')),\n"
         "    ('cron', Path('/etc/crontabs')),\n"
+        "    ('cron', Path('/etc/cron.d')),\n"
         "    ('profile_d', Path('/etc/profile.d')),\n"
         "    ('ssh_key', Path('/root/.ssh/authorized_keys')),\n"
+        "    ('systemd', Path('/etc/systemd/system')),\n"
+        "    ('ld_preload', Path('/etc/ld.so.preload')),\n"
+        "    ('shell_rc', Path('/root/.bashrc')),\n"
+        "    ('shell_rc', Path('/root/.profile')),\n"
+        "    ('sudoers', Path('/etc/sudoers.d')),\n"
         "]\n"
         "for cat, root in scans:\n"
         "    if not root.exists():\n"
@@ -250,6 +278,15 @@ def remove_sandbox_mock_implant(
         "    if not dry_run:\n"
         "        p.unlink()\n"
         "    removed.append(t)\n"
+        "for rc in ['/root/.bashrc', '/root/.profile']:\n"
+        "    rp = Path(rc)\n"
+        "    if rp.is_file():\n"
+        "        lines = rp.read_text(encoding='utf-8', errors='ignore').splitlines()\n"
+        "        kept = [ln for ln in lines if marker not in ln]\n"
+        "        if len(kept) != len(lines):\n"
+        "            if not dry_run:\n"
+        "                rp.write_text('\\n'.join(kept) + ('\\n' if kept else ''), encoding='utf-8')\n"
+        "            removed.append(rc)\n"
         "print(json.dumps({'removed': removed, 'skipped': skipped, 'dry_run': dry_run}))\n"
     )
     proc = subprocess.run(

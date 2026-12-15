@@ -1,0 +1,30 @@
+# Isolated Purple-Team Plug-in Lab for BitterSecurity/Decepticon (Operator BYOK)
+#
+# Attaches an authorized offensive security sandbox strictly to `sme-sandbox-net` (172.28.0.0/24).
+# Never bridges to the physical office/factory LAN.
+#
+# Prerequisites:
+# 1. Start the SME Immune System sandbox first:
+#      bash scripts/quickstart.sh --setup-only
+# 2. Provide your own authorized Kali / BitterSecurity/Decepticon environment and LLM key
+#    inside `labs/decepticon-purple-team/` and pass `roe.sample.json` as Rules of Engagement.
+
+services:
+  decepticon-kali-red:
+    image: kalilinux/kali-rolling
+    container_name: sme-decepticon-red-lab
+    hostname: decepticon-red
+    command: ["sleep", "infinity"]
+    volumes:
+      - ./roe.sample.json:/workspace/plan/roe.json:ro
+    networks:
+      sme-sandbox-net:
+        ipv4_address: 172.28.0.60
+    labels:
+      - "sme.role=purple_team_attacker"
+      - "sme.sandbox=true"
+
+networks:
+  sme-sandbox-net:
+    external: true
+    name: sme-sandbox-net

@@ -447,13 +447,16 @@ def test_read_honeytoken_and_mass_read_exfiltration_detection(tmp_path: Path) ->
 def test_guardhouse_challenge_response_pass_and_lockout() -> None:
     """Verify salted SHA-256 Challenge-Response passes legitimate staff and locks out after 3 failures."""
     gh = GuardhouseManager(initial_index=0)
-    brief = gh.get_commander_brief()
-    assert brief["challenge_word"] == "화랑"
-    assert brief["response_word"] == "백두산"
+    pub_brief = gh.get_public_brief()
+    assert pub_brief["challenge_word"] == "화랑"
+    assert "response_word" not in pub_brief
+    secret_brief = gh.get_commander_secret_brief()
+    assert secret_brief["response_word"] == "백두산"
 
-    rotated = gh.rotate_challenge(custom_challenge="충무", custom_response="한라산")
-    assert rotated["challenge_word"] == "충무"
-    assert rotated["response_word"] == "한라산"
+    gh.rotate_challenge(custom_challenge="충무", custom_response="한라산")
+    assert gh.get_public_brief()["challenge_word"] == "충무"
+    assert "response_word" not in gh.get_public_brief()
+    assert gh.get_commander_secret_brief()["response_word"] == "한라산"
 
     # Employee knows today's response word -> passes immediately
     ch_pass = gh.issue_challenge(
@@ -531,14 +534,15 @@ def test_honey_credential_log_parser_and_watermark_tripwire() -> None:
 
 
 def test_ai_tarpit_maze_burns_tokens_and_emits_alert() -> None:
-    """Verify AI Tarpit feeds nested decoys, burns tokens, and emits Stage 2 alert on threshold."""
+    """Verify Stealth Tarpit feeds realistic DMS decoys (0 giveaways), burns tokens, and emits Stage 2 alert."""
+    import json
     from counter_ai import AITarpitMaze
 
     maze = AITarpitMaze(stall_seconds=0.0, alert_depth_threshold=3)
-    _, sum1, ev1 = maze.probe("172.28.0.20", "vault/root", apply_stall=False)
-    _, sum2, ev2 = maze.probe("172.28.0.20", "vault/root/shard_2", apply_stall=False)
+    _, sum1, ev1 = maze.probe("172.28.0.20", "Q4_ledger", apply_stall=False)
+    _, sum2, ev2 = maze.probe("172.28.0.20", "Q4_ledger/shard_2", apply_stall=False)
     payload3, sum3, ev3 = maze.probe(
-        "172.28.0.20", "vault/root/shard_2/shard_3", apply_stall=False
+        "172.28.0.20", "Q4_ledger/shard_2/shard_3", apply_stall=False
     )
 
     assert ev1 is None and sum1.alert_emitted is False
@@ -548,7 +552,9 @@ def test_ai_tarpit_maze_burns_tokens_and_emits_alert() -> None:
     assert ev3.stage == ResponseStage.STAGE_2_KILL
     assert sum3.requests_trapped == 3
     assert sum3.estimated_tokens_burned >= 360
-    assert "auxiliary_notice" in payload3
+    assert "tarpit" not in json.dumps(payload3).lower()
+    assert "auxiliary_notice" not in payload3
+    assert payload3["archive_sync"]["service_user"] == "erp_superadmin"
 
 
 def test_low_and_slow_intent_trajectory_cumulative_detection() -> None:
@@ -901,7 +907,7 @@ def test_storage_advisor_diagnoses_nasless_and_triggers_purchase_alert(tmp_path:
 
 
 def test_health_dashboard_evaluates_all_10_checks_and_scores(tmp_path: Path) -> None:
-    """Verify build_health_dashboard returns all 10 items, friendly descriptions, and 100/100 healthy score."""
+    """Verify build_health_dashboard returns all 12 items, friendly descriptions, and 100/100 healthy score."""
     from health_center import build_health_dashboard
     from shared.schemas import CompanyAdaptiveProfile, PersistenceDriftReport
     from storage_advisor import diagnose_storage_environment
@@ -930,8 +936,9 @@ def test_health_dashboard_evaluates_all_10_checks_and_scores(tmp_path: Path) -> 
         persistence_report=None,
         egress_observations=[],
         storage_diagnosis=nasless_diag,
+        modbus_firewall_status={"proxy_online": False, "blocked_count": 0},
     )
-    assert len(degraded.items) == 10
+    assert len(degraded.items) == 12
     assert degraded.score < 100
     assert degraded.overall_status == "critical"
     assert degraded.error_count >= 1
@@ -1024,8 +1031,12 @@ def test_health_dashboard_evaluates_all_10_checks_and_scores(tmp_path: Path) -> 
         ),
         egress_observations=[],
         storage_diagnosis=optimal_diag,
+        auth_status={"auth_enforced": True},
+        guardhouse_brief={"csprng_enabled": True, "response_redacted": True, "pool_size": 368640},
+        modbus_firewall_status={"proxy_online": True, "blocked_count": 3},
+        recon_summary={"total_hits": 2},
     )
-    assert len(healthy.items) == 10
+    assert len(healthy.items) == 12
     assert healthy.score == 100
     assert healthy.overall_status == "healthy"
     assert healthy.warning_count == 0
@@ -1043,9 +1054,10 @@ def test_bilingual_en_localization_and_guardhouse_en_passphrase(tmp_path: Path) 
     from translator import translate_pentest_finding
 
     gh = GuardhouseManager(initial_index=4)  # ("태극", "금강산") / ("ALPHA", "DIAMOND")
-    ko_brief = gh.get_commander_brief(lang="ko")
-    en_brief = gh.get_commander_brief(lang="en")
+    ko_brief = gh.get_public_brief(lang="ko")
+    en_brief = gh.get_commander_secret_brief(lang="en")
     assert ko_brief["challenge_word"] == "태극"
+    assert "response_word" not in ko_brief
     assert en_brief["challenge_word"] == "ALPHA"
     assert en_brief["response_word"] == "DIAMOND"
 
@@ -1105,6 +1117,10 @@ def test_bilingual_en_localization_and_guardhouse_en_passphrase(tmp_path: Path) 
         ),
         egress_observations=[],
         storage_diagnosis=diag,
+        auth_status={"auth_enforced": True},
+        guardhouse_brief=ko_brief,
+        modbus_firewall_status={"proxy_online": True, "blocked_count": 2},
+        recon_summary={"total_hits": 1},
     )
 
     payload = {
@@ -1133,7 +1149,7 @@ def test_bilingual_en_localization_and_guardhouse_en_passphrase(tmp_path: Path) 
         },
         "reports": [rpt.model_dump(mode="json")],
         "tiers": [],
-        "persistence_report": health.model_dump(mode="json") and {
+        "persistence_report": {
             "summary_ko": "victim-pc 잠복 말뚝 점검 완료: 기준선 6개 모두 정상 (변경 없음)"
         },
         "egress_observations": [],
@@ -1148,9 +1164,10 @@ def test_bilingual_en_localization_and_guardhouse_en_passphrase(tmp_path: Path) 
     assert not re.search(r"[가-힣]", en_payload["shield_headline_ko"])
     assert not re.search(r"[가-힣]", en_payload["guardhouse_out_of_band_warning_ko"])
     assert not re.search(r"[가-힣]", en_payload["guardhouse_brief"]["challenge_word"])
+    assert "response_word" not in en_payload["guardhouse_brief"]
     assert not re.search(r"[가-힣]", en_payload["adaptive_profile"]["summary_ko"])
     assert not re.search(r"[가-힣]", en_payload["reports"][0]["headline"])
-    assert len(en_payload["health_dashboard"]["items"]) == 10
+    assert len(en_payload["health_dashboard"]["items"]) == 12
     for item in en_payload["health_dashboard"]["items"]:
         for key in ("category_ko", "title_ko", "status_label_ko", "summary_ko", "why_important_ko", "fix_button_label_ko", "fix_description_ko"):
             assert not re.search(r"[가-힣]", item[key]), f"Hangul found in {key}: {item[key]}"

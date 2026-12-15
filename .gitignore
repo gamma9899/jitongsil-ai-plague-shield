@@ -18,7 +18,9 @@ dashboard/dist/
 
 # Sandbox runtime state, volumes & logs
 *.log
+.runtime/
 sandbox/data/
 sandbox/tier_policy.json
 sandbox/local_safe_zone/
 backup-vault/repo/
+

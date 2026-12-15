@@ -60,6 +60,7 @@
           <a href="#guardhouse" data-i18n="navGuardhouse">Guardhouse Demo</a>
           <a href="#architecture" data-i18n="navArchitecture">9-Layer Doctrine</a>
           <a href="#storage" data-i18n="navStorage">NAS-less Safe-Zone</a>
+          <a href="#decepticon-benchmark" data-i18n="navDecepticon">Decepticon 8/8</a>
           <a href="#honest-limits" data-i18n="navLimits">Red-Team Limits</a>
         </nav>
 
@@ -116,8 +117,8 @@
                 <span class="metric-label" data-i18n="metric2Label">File Body Sent to AI</span>
               </div>
               <div>
-                <span class="metric-val">20 + 3</span>
-                <span class="metric-label" data-i18n="metric3Label">Unit + 4-Node E2E Tests</span>
+                <span class="metric-val">30 · 8/8</span>
+                <span class="metric-label" data-i18n="metric3Label">Pytest + Kill-Chain Vectors</span>
               </div>
               <div>
                 <span class="metric-val">$0</span>
@@ -334,6 +335,82 @@
           </div>
 
           <div class="tier-grid" id="tier-grid"></div>
+        </div>
+      </section>
+
+      <!-- COUNTER-DECEPTICON v2 BENCHMARK -->
+      <section id="decepticon-benchmark" class="section">
+        <div class="container">
+          <div class="section-head">
+            <p class="eyebrow" data-i18n="decEyebrow">COUNTER-DECEPTICON v2 · ADVERSARIAL VALIDATION</p>
+            <h2 data-i18n="decTitle">Verified Against BitterSecurity/Decepticon Kill-Chain</h2>
+            <p class="section-lead" data-i18n="decLead">
+              Audited against BitterSecurity/Decepticon (16 specialized cyber agents, PromptInjectionShield, Sliver C2 jitter, ics_operator, and CVE-2026-61732 control-plane hygiene).
+            </p>
+          </div>
+
+          <div class="bench-banner">
+            <div class="bench-banner-meta">
+              <span data-i18n="decBannerMeta">
+                Real sandbox probes: HTTP 401 + lures, smbclient audit, SIGSTOP/killpg, iptables OUTPUT DROP, systemd/sudoers, raw Modbus TCP 502 · $0 API Spend
+              </span>
+            </div>
+            <div class="bench-score-pill" data-i18n="decScoreBadge">8 / 8 PASSED (100.0%)</div>
+          </div>
+
+          <h3 data-i18n="decFlawsTitle" style="margin: 0 0 14px 0;">7 v1 Structural Weaknesses Closed in v2</h3>
+          <div class="bench-flaws-grid" id="decepticon-flaws-grid"></div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="decTblCol1">Attack Phase &amp; Vector</th>
+                  <th data-i18n="decTblCol2">v1 Before</th>
+                  <th data-i18n="decTblCol3">v2 Hardened (Verified)</th>
+                  <th data-i18n="decTblCol4">Verdict</th>
+                </tr>
+              </thead>
+              <tbody id="decepticon-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="bench-note-box">
+            <p style="margin: 0;" data-i18n="decNoteText"></p>
+            <div class="bench-links-row">
+              <a
+                id="dec-link-hardening"
+                href="https://github.com/gamma9899/jitongsil-ai-plague-shield/blob/main/docs/DECEPTICON_HARDENING.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="terminal-link"
+                style="color: var(--accent);"
+                data-i18n="decLinkHardening"
+              >
+                Full Audit Report (DECEPTICON_HARDENING.md) -&gt;
+              </a>
+              <a
+                id="dec-link-lab"
+                href="https://github.com/gamma9899/jitongsil-ai-plague-shield/tree/main/labs/decepticon-purple-team"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="terminal-link"
+                style="color: var(--accent);"
+                data-i18n="decLinkLab"
+              >
+                Open BYOK Purple-Team Lab -&gt;
+              </a>
+              <a
+                href="https://github.com/BitterSecurity/Decepticon"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="terminal-link"
+                style="color: var(--ink-muted);"
+              >
+                Threat Reference: BitterSecurity/Decepticon -&gt;
+              </a>
+            </div>
+          </div>
         </div>
       </section>
 

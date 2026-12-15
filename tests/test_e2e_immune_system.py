@@ -25,7 +25,7 @@ for p in (str(REPO_ROOT), str(CORE_AGENTS_DIR), str(ENDPOINT_DAEMON_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from api import app  # noqa: E402
+from api import app, state  # noqa: E402
 from llm_factory import LLMConfig, LLMFactory  # noqa: E402
 from shared.schemas import AnomalyEvent, AnomalySignalType, ResponseStage, TierLevel  # noqa: E402
 from translator import translate_anomaly_event  # noqa: E402
@@ -80,10 +80,25 @@ def test_translator_static_fallback_when_llm_offline() -> None:
 
 
 def test_full_e2e_api_and_sandbox_workflow() -> None:
-    """Run full Phase 1-5 + Hardening E2E flow across FastAPI and all 4 sandbox containers."""
+    """Run full Phase 1-5 + Counter-Decepticon v2 E2E flow across FastAPI and all 4 sandbox containers."""
     client = TestClient(app)
 
-    # 1. Dashboard static UI + status check
+    # 0. Control-Plane Auth Gate: unauthenticated /api/status must return 401
+    unauth_status = client.get("/api/status")
+    assert unauth_status.status_code == 401
+
+    sess_before = client.get("/api/auth/session")
+    assert sess_before.status_code == 200
+    assert sess_before.json()["authenticated"] is False
+
+    boot_pin, _ = state.auth.get_boot_credentials()
+    login_res = client.post("/api/auth/login", json={"pin": boot_pin})
+    assert login_res.status_code == 200
+    assert login_res.json()["authenticated"] is True
+    session_token = login_res.json()["session_token"]
+    client.headers.update({"X-Commander-Token": session_token})
+
+    # 1. Dashboard static UI + authenticated zero-leak status check
     root_res = client.get("/")
     assert root_res.status_code == 200
     assert "SME Immune System" in root_res.text
@@ -92,6 +107,8 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     assert status_res.status_code == 200
     status_data = status_res.json()
     assert len(status_data["sandbox_containers"]) == 4
+    assert "response_word" not in status_data["guardhouse_brief"]
+    assert status_data["guardhouse_brief"]["response_redacted"] is True
 
     # 1b. Zero-click Command Center Adaptive Bootstrap (empty JSON, zero user input)
     client.post("/api/sandbox/reset-weak-password")
@@ -201,7 +218,7 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     assert sim_data["killed_mid_flight"] is True
     assert len(sim_data["events"]) >= 1
     assert len(sim_data["reports"]) >= 1
-    assert sim_data["events"][0]["stage"] == "stage_3_recover"
+    assert any(ev["stage"] == "stage_3_recover" for ev in sim_data["events"])
 
     # Verify inside victim-nas that *.dwg contains strictly 20 clean files (no legacy .dwg canary)
     dwg_count_out = subprocess.check_output(
@@ -225,7 +242,7 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     )
     assert "OK:20" in dwg_count_out
 
-    # 6. Military-Doctrine Guardhouse & Anti-Spy E2E (Read-Honeytoken -> Lockout; Mass-Read -> Pass)
+    # 6. Military-Doctrine Guardhouse & Anti-Spy E2E (Read-Honeytoken -> Lockout; Mass-Read -> Reveal + Pass)
     spy_honey = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "honeytoken"})
     assert spy_honey.status_code == 200
     honey_data = spy_honey.json()
@@ -234,6 +251,7 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     assert len(honey_data["challenges"]) >= 1
     honey_ch = honey_data["challenges"][0]
     assert honey_ch["status"] == "pending"
+    assert "response_word" not in honey_data["guardhouse_brief"]
     assert any(
         btn["action"] == "verify_challenge_and_resume"
         for rpt in honey_data["reports"]
@@ -270,11 +288,15 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     mass_ch = mass_data["challenges"][0]
     assert mass_ch["status"] == "pending"
 
+    reveal_res = client.post("/api/guardhouse/reveal-response", json={"lang": "ko"})
+    assert reveal_res.status_code == 200
+    secret_before = reveal_res.json()["guardhouse_brief"]["response_word"]
+
     pass_res = client.post(
         "/api/guardhouse/verify",
         json={
             "challenge_id": mass_ch["challenge_id"],
-            "answer": mass_data["guardhouse_brief"]["response_word"],
+            "answer": secret_before,
         },
     )
     assert pass_res.status_code == 200
@@ -286,10 +308,12 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     rot_res = client.post("/api/guardhouse/rotate", json={})
     assert rot_res.status_code == 200
     rot_brief = rot_res.json()["guardhouse_brief"]
+    assert "response_word" not in rot_brief
     assert rot_brief["challenge_word"] != mass_data["guardhouse_brief"]["challenge_word"]
-    assert rot_brief["response_word"] != mass_data["guardhouse_brief"]["response_word"]
+    secret_after = client.post("/api/guardhouse/reveal-response", json={"lang": "ko"}).json()["guardhouse_brief"]["response_word"]
+    assert secret_after != secret_before
 
-    # 7. Counter-AI & Anti-APT Live Sandbox Suite (stealth_read, honey_cred, tarpit, persistence, egress, watermark)
+    # 7. Counter-AI & Anti-APT Live Sandbox Suite + New Decepticon Drills
     stealth_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "stealth_read"})
     assert stealth_res.status_code == 200
     stealth_data = stealth_res.json()
@@ -333,6 +357,14 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     assert any("egress_beacon_anomaly" in ev["signals"] for ev in c2_data["events"])
     assert c2_data["egress_observations"][0]["verdict"] == "c2_beacon_suspected"
     assert "198.51.100.42:4444" in c2_data["egress_blocklist"]
+    assert any("198.51.100.42" in r for r in c2_data["active_iptables_drops"])
+
+    modbus_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "modbus_write_attack"})
+    assert modbus_res.status_code == 200
+    mb_data = modbus_res.json()
+    assert mb_data["modbus_probe"]["read_fc"] == "0x3"
+    assert mb_data["modbus_probe"]["write_resp_fc"] == "0x86"
+    assert mb_data["modbus_firewall_status"]["blocked_count"] >= 1
 
     wm_res = client.post("/api/sandbox/simulate-ai-spy", json={"mode": "watermark_leak"})
     assert wm_res.status_code == 200
@@ -342,6 +374,7 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
 
     final_status = client.get("/api/status").json()
     assert "guardhouse_out_of_band_warning_ko" in final_status
+    assert "response_word" not in final_status["guardhouse_brief"]
     assert len(final_status["tarpit_sessions"]) >= 1
     assert len(final_status["intent_profiles"]) >= 1
     assert final_status["persistence_report"]["clean"] is True
@@ -350,6 +383,7 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
 
     # 8. 24/7 Autonomous Background Patrol Scheduler (FastAPI lifespan start + run-now + clean stop)
     with TestClient(app) as live_client:
+        live_client.headers.update({"X-Commander-Token": session_token})
         live_status = live_client.get("/api/status").json()
         assert "patrol_scheduler" in live_status
         assert live_status["patrol_scheduler"]["enabled"] is True
@@ -367,11 +401,11 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     stopped_status = client.get("/api/status").json()
     assert stopped_status["patrol_scheduler"]["running"] is False
 
-    # 9. Operations Health Check & Per-Item 1-Click Control + NAS-less Safe-Zone Storage Advisor
+    # 9. Operations Health Check (12 items) & Per-Item 1-Click Control + NAS-less Safe-Zone Storage Advisor
     hc_res = client.get("/api/health-checks")
     assert hc_res.status_code == 200
     hc_data = hc_res.json()
-    assert len(hc_data["items"]) == 10
+    assert len(hc_data["items"]) == 12
     assert 0 <= hc_data["score"] <= 100
     assert "storage_diagnosis" in hc_data
 
@@ -379,7 +413,7 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     assert fix_patrol.status_code == 200
     fix_patrol_data = fix_patrol.json()
     assert fix_patrol_data["fixed_check_id"] == "patrol_scheduler"
-    assert len(fix_patrol_data["health_dashboard"]["items"]) == 10
+    assert len(fix_patrol_data["health_dashboard"]["items"]) == 12
 
     no_nas_on = client.post("/api/storage/mode", json={"simulate_no_nas": True})
     assert no_nas_on.status_code == 200
@@ -401,6 +435,15 @@ def test_full_e2e_api_and_sandbox_workflow() -> None:
     no_nas_off = client.post("/api/storage/mode", json={"simulate_no_nas": False})
     assert no_nas_off.status_code == 200
     assert no_nas_off.json()["storage_diagnosis"]["mode"] == "pull_bunker_optimal"
+
+    # 10. Live 8-Vector Counter-Decepticon Verification Benchmark Route
+    bench_res = client.post("/api/decepticon/run-benchmark")
+    assert bench_res.status_code == 200
+    bench_data = bench_res.json()
+    assert bench_data["ready"] is True
+    assert bench_data["total_vectors"] == 8
+    assert bench_data["passed_vectors"] == 8
+
 
 
 

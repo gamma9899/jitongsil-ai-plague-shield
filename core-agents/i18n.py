@@ -402,6 +402,40 @@ def localize_health_dashboard(
             it["why_important_ko"] = "Even if a stealth spy steals only 1 drawing during work hours, exfiltration still crosses outbound network sockets monitored here."
             it["fix_description_ko"] = "Inspects live outbound sockets on victim-pc and Pull Vault INPUT=DROP firewall posture."
 
+        elif cid == "control_plane_auth":
+            it["category_ko"] = "Control Plane"
+            it["title_ko"] = "11. Commander Auth Lock & CSPRNG Guardhouse Pool"
+            if st == "ok":
+                m_pool = re.search(r"CSPRNG\s*([\d,]+)개", orig_sum)
+                pool_str = m_pool.group(1) if m_pool else "368,640"
+                it["status_label_ko"] = "Auth & Zero-Leak"
+                it["summary_ko"] = f"Commander auth active across APIs · public response_word redacted · CSPRNG {pool_str} pairs"
+                it["fix_button_label_ko"] = "Rotate CSPRNG Pair"
+            else:
+                it["status_label_ko"] = "Hardening Needed"
+                it["summary_ko"] = "Control-plane authentication or CSPRNG Guardhouse pool needs review."
+                it["fix_button_label_ko"] = "Rotate & Verify"
+            it["why_important_ko"] = "Blocks Decepticon recon/analyst agents from scraping /api/status or predicting daily passphrases."
+            it["fix_description_ko"] = "Generates a fresh CSPRNG word pair and cryptographic nonce immediately."
+
+        elif cid == "ot_modbus_firewall_deception":
+            it["category_ko"] = "Active Deception & OT"
+            it["title_ko"] = "12. Inline OT Modbus Write Firewall & Recon Lures"
+            if st == "ok":
+                m_blk = re.search(r"차단\s*(\d+)건", orig_sum)
+                m_hit = re.search(r"포획\s*(\d+)건", orig_sum)
+                blk = m_blk.group(1) if m_blk else "0"
+                hit = m_hit.group(1) if m_hit else "0"
+                it["status_label_ko"] = "Inline Guard Active"
+                it["summary_ko"] = f"Modbus 502 write-blocking proxy online ({blk} writes blocked · {hit} recon traps caught)"
+                it["fix_button_label_ko"] = "Inspect OT Firewall"
+            else:
+                it["status_label_ko"] = "Proxy Check Needed"
+                it["summary_ko"] = "Inline Modbus TCP write-blocking proxy needs inspection."
+                it["fix_button_label_ko"] = "Verify OT Firewall"
+            it["why_important_ko"] = "Physically drops unauthorized Modbus coil/register writes before reaching factory PLCs and catches recon early via stealth decoys."
+            it["fix_description_ko"] = "Inspects live mock-ot-plc inline Modbus firewall audit logs and deception trap status."
+
         translated_items.append(it)
     out["items"] = translated_items
     return out
@@ -430,6 +464,8 @@ def _translate_egress_detail(detail: str) -> str:
     ep = m_ep.group(1) if m_ep else "unknown"
     if "허용된 사내 정상 통신" in detail:
         return f"Allowed internal LAN connection ({ep})"
+    if "지터" in detail:
+        return f"Jittered Sliver-style C2 callback detected toward {ep}"
     if "비콘" in detail or "c2" in detail.lower():
         return f"Suspicious periodic C2 beacon detected toward {ep}"
     if "비인가" in detail or "허용 목록에 없는" in detail:
@@ -523,7 +559,17 @@ def localize_report(rpt: Dict[str, Any], lang: str) -> Dict[str, Any]:
         out["current_status_ko"] = "Discovered safely by our own defensive check; click below to auto-harden credentials (with 1-click rollback)."
     elif _contains_hangul(headline) or _contains_hangul(what):
         # Anomaly / Counter-AI event reports
-        if "오탐 0%" in headline:
+        if "OT 방화벽" in headline or "Modbus" in headline:
+            out["headline"] = "[OT Firewall] Unauthorized Modbus 502 Write Packet Blocked Inline"
+            out["what_happened_ko"] = "Inline Modbus DPI proxy intercepted and dropped an unauthorized coil/register write frame targeting factory PLC port 502."
+            out["business_impact_ko"] = "Unauthorized ICS write commands can halt factory machinery or alter actuator setpoints."
+            out["current_status_ko"] = "Only read-only codes (0x01-0x04) pass; write attack rejected with Modbus Exception 0x01 and logged."
+        elif "정찰 함정" in headline or "위장 미끼" in headline:
+            out["headline"] = "[Recon Trap] Autonomous Probing & Decoy Lure Access Quarantined"
+            out["what_happened_ko"] = "An unauthenticated scanner triggered stealth deception lures (/.env, admin login) or crossed the 401/404 scan threshold."
+            out["business_impact_ko"] = "Identifies autonomous red-team agents during initial reconnaissance before exploitation begins."
+            out["current_status_ko"] = "Source IP isolated and decoy credentials armed for 0% false-positive Samba confirmation."
+        elif "오탐 0%" in headline:
             out["headline"] = "[0% False-Positive Kill] Honey-Credential Login Attempt Caught"
             out["what_happened_ko"] = "An intruder attempted SMB login using decoy admin account (erp_superadmin) embedded in a trap file."
             out["business_impact_ko"] = "Goal-driven cyber agents harvesting trap credentials indicate active internal compromise."
@@ -540,14 +586,14 @@ def localize_report(rpt: Dict[str, Any], lang: str) -> Dict[str, Any]:
             out["current_status_ko"] = "Agent throttled, path fingerprinted, and access flagged for block."
         elif "잠복 말뚝" in headline:
             out["headline"] = "[Persistence Drift] Unauthorized Startup Hook Detected"
-            out["what_happened_ko"] = "Nightly persistence diffing detected a new unapproved startup/cron script."
+            out["what_happened_ko"] = "Nightly persistence diffing detected a new unapproved startup/cron/systemd/sudoers script."
             out["business_impact_ko"] = "APT agents use persistence hooks to survive workstation reboots for multi-week espionage."
             out["current_status_ko"] = "Diff flagged immediately — click below to remove the implant and restore clean baseline."
         elif "출구 세관" in headline:
-            out["headline"] = "[Egress Customs] Unauthorized External IP / C2 Beacon Detected"
-            out["what_happened_ko"] = "Outbound socket monitor detected unapproved external IP traffic or periodic C2 check-in."
-            out["business_impact_ko"] = "Even slow stealth spies taking 1 drawing per day must cross outbound sockets to exfiltrate data."
-            out["current_status_ko"] = "Destination added to egress blocklist and session flagged."
+            out["headline"] = "[Egress Customs] Unauthorized External IP / Jittered C2 Detected"
+            out["what_happened_ko"] = "Outbound socket monitor detected unapproved external IP traffic or periodic/jittered C2 beacon callbacks."
+            out["business_impact_ko"] = "Even slow stealth spies or Sliver C2 with randomized jitter must cross monitored outbound sockets."
+            out["current_status_ko"] = "Destination blocked via OS iptables OUTPUT DROP and egress blocklist."
         elif "위병소" in headline or "장기 잠복" in headline:
             out["headline"] = "[Guardhouse Checkpoint] Stealth Recon / Exfiltration Paused (SIGSTOP)"
             out["what_happened_ko"] = "Abnormal Tier 1 file access (Read-Honeytoken, unauthorized script read, or rapid bulk read) paused in 0.1s."
@@ -636,6 +682,11 @@ def localize_status_payload(
     if active_lang != "en":
         out = deepcopy(payload)
         out["lang"] = "ko"
+        if isinstance(out.get("guardhouse_brief"), dict):
+            out["guardhouse_brief"] = {
+                k: v for k, v in out["guardhouse_brief"].items() if k != "response_word"
+            }
+            out["guardhouse_brief"]["response_redacted"] = True
         return out
 
     out = deepcopy(payload)
@@ -652,7 +703,12 @@ def localize_status_payload(
     )
 
     if guardhouse_mgr is not None:
-        out["guardhouse_brief"] = guardhouse_mgr.get_commander_brief(lang="en")
+        out["guardhouse_brief"] = guardhouse_mgr.get_public_brief(lang="en")
+    elif isinstance(out.get("guardhouse_brief"), dict):
+        out["guardhouse_brief"] = {
+            k: v for k, v in out["guardhouse_brief"].items() if k != "response_word"
+        }
+        out["guardhouse_brief"]["response_redacted"] = True
 
     out["adaptive_profile"] = localize_adaptive_profile(out.get("adaptive_profile"), "en")
     out["reports"] = [localize_report(r, "en") for r in out.get("reports", [])]

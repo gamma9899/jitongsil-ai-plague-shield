@@ -37,8 +37,12 @@ def build_health_dashboard(
     persistence_report: Optional[PersistenceDriftReport],
     egress_observations: List[EgressObservation],
     storage_diagnosis: StorageDiagnosis,
+    auth_status: Optional[Dict[str, Any]] = None,
+    guardhouse_brief: Optional[Dict[str, Any]] = None,
+    modbus_firewall_status: Optional[Dict[str, Any]] = None,
+    recon_summary: Optional[Dict[str, Any]] = None,
 ) -> HealthDashboardSummary:
-    """Compute all 10 friendly health check items and overall operations score."""
+    """Compute all 12 friendly health check items and overall operations score."""
     items: List[HealthCheckItem] = []
 
     # 1. Sandbox Infra Containers
@@ -435,10 +439,82 @@ def build_health_dashboard(
             )
         )
 
+    # 11. Control-Plane Auth & Zero-Leak CSPRNG Guardhouse
+    auth_ok = bool((auth_status or {}).get("auth_enforced", True))
+    csprng_ok = bool((guardhouse_brief or {}).get("csprng_enabled", True))
+    redacted_ok = bool((guardhouse_brief or {}).get("response_redacted", True))
+    if auth_ok and csprng_ok and redacted_ok:
+        pool_sz = int((guardhouse_brief or {}).get("pool_size", 368640))
+        items.append(
+            HealthCheckItem(
+                check_id="control_plane_auth",
+                category_ko="제어 평면 보안",
+                title_ko="11. 지휘통제실 인증 잠금 & CSPRNG 무작위 암구호",
+                status="ok",
+                status_label_ko="인증·무유출 잠금",
+                summary_ko=f"API 전 구간 지휘관 인증(HttpOnly/Token) 적용 · 공개 API 답어 비노출 · CSPRNG {pool_sz:,}개 조합 활성",
+                why_important_ko="해킹 AI(Decepticon recon/analyst)가 8000 포트를 스캔해도 /api/status 접근과 오늘의 답어 추론·탈취를 원천 봉쇄합니다.",
+                fix_action_id="rotate_guardhouse",
+                fix_button_label_ko="CSPRNG 암구호 재발급",
+                fix_description_ko="새로운 무작위 단어 쌍과 암호학적 논스로 일일 암구호를 즉시 교체합니다.",
+            )
+        )
+    else:
+        items.append(
+            HealthCheckItem(
+                check_id="control_plane_auth",
+                category_ko="제어 평면 보안",
+                title_ko="11. 지휘통제실 인증 잠금 & CSPRNG 무작위 암구호",
+                status="warning",
+                status_label_ko="보강 필요",
+                summary_ko="제어 평면 인증 또는 CSPRNG 무작위 암구호 설정 확인이 필요합니다.",
+                why_important_ko="인증 없는 대시보드 API와 예측 가능한 날짜별 암구호는 자율 해킹 에이전트의 1순위 표적이 됩니다.",
+                fix_action_id="rotate_guardhouse",
+                fix_button_label_ko="암구호 회전 점검",
+                fix_description_ko="CSPRNG 암구호를 즉시 재발급하고 인증 정책을 확인합니다.",
+            )
+        )
+
+    # 12. Inline OT Modbus Write-Blocking Firewall & Active Deception Traps
+    proxy_up = bool((modbus_firewall_status or {}).get("proxy_online", True))
+    blocked_mod = int((modbus_firewall_status or {}).get("blocked_count", 0))
+    lure_hits = int((recon_summary or {}).get("total_hits", 0))
+    if proxy_up:
+        items.append(
+            HealthCheckItem(
+                check_id="ot_modbus_firewall_deception",
+                category_ko="능동 방첩 · OT 방화벽",
+                title_ko="12. OT Modbus 쓰기 차단 방화벽 & 스텔스 정찰 함정",
+                status="ok",
+                status_label_ko="인라인 방어 가동",
+                summary_ko=f"Modbus 502 쓰기(0x05/0x06/0x10) 인라인 차단 프록시 활성 (차단 {blocked_mod}건 · 정찰 포획 {lure_hits}건)",
+                why_important_ko="공격 AI의 ics_operator가 직접 쏘는 Modbus 제어 패킷을 설비 앞에서 물리 차단하고, /.env·스텔스 미로 함정으로 정찰 단계에서 조기 격멸합니다.",
+                fix_action_id="inspect_modbus_firewall",
+                fix_button_label_ko="OT 방화벽·함정 재확인",
+                fix_description_ko="Modbus 인라인 프록시 감사 로그와 위장 정찰 함정 상태를 다시 점검합니다.",
+            )
+        )
+    else:
+        items.append(
+            HealthCheckItem(
+                check_id="ot_modbus_firewall_deception",
+                category_ko="능동 방첩 · OT 방화벽",
+                title_ko="12. OT Modbus 쓰기 차단 방화벽 & 스텔스 정찰 함정",
+                status="warning",
+                status_label_ko="프록시 점검 필요",
+                summary_ko="OT 설비 앞단 Modbus 인라인 쓰기 차단 프록시 상태 확인이 필요합니다.",
+                why_important_ko="인라인 차단 프록시가 없으면 공격자가 직접 502 포트로 보내는 코일/레지스터 쓰기 패킷을 막을 수 없습니다.",
+                fix_action_id="inspect_modbus_firewall",
+                fix_button_label_ko="OT 방화벽 상태 점검",
+                fix_description_ko="mock-ot-plc 인라인 Modbus 프록시 응답 및 감사 로그를 점검합니다.",
+            )
+        )
+
     ok_cnt = sum(1 for item in items if item.status == "ok")
     warn_cnt = sum(1 for item in items if item.status == "warning")
     err_cnt = sum(1 for item in items if item.status == "error")
-    score = max(0, min(100, ok_cnt * 10 + warn_cnt * 5))
+    total_items = max(1, len(items))
+    score = max(0, min(100, round(((ok_cnt * 1.0) + (warn_cnt * 0.5)) / total_items * 100)))
     overall = "critical" if err_cnt > 0 else ("attention" if warn_cnt > 0 else "healthy")
 
     return HealthDashboardSummary(

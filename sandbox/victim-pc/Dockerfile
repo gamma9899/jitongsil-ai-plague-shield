@@ -10,6 +10,7 @@ RUN apk add --no-cache \
     linux-headers \
     samba-client \
     iputils \
+    iptables \
     netcat-openbsd \
     procps \
     bash \
@@ -20,4 +21,4 @@ ENV TZ=Asia/Seoul
 
 WORKDIR /app
 
-CMD ["bash", "-c", "echo '[victim-pc] Ready on sme-sandbox-net (mock_ransomware.py + endpoint-daemon ready)'; tail -f /dev/null"]
+CMD ["bash", "-c", "echo '[victim-pc] Ready on sme-sandbox-net (mock_ransomware.py + endpoint-daemon + iptables ready)'; tail -f /dev/null"]

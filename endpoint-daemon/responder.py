@@ -1,13 +1,16 @@
 """3-Stage OS Automated Responder for Module 3 (endpoint-daemon).
 
 Stages (ALL executed BEFORE alerting the owner):
-- Stage 1 (Pause): Freeze process via SIGSTOP (reversible via SIGCONT on false positive).
-- Stage 2 (Kill Switch): Terminate process via SIGKILL + isolate SMB/network egress.
+- Stage 1 (Pause): Freeze process / process-group via SIGSTOP (reversible via SIGCONT).
+- Stage 2 (Kill Switch): Terminate process / process-group via SIGKILL + isolate SMB/network egress.
 - Stage 3 (Dual Recovery): Restore 1..10 damaged files from local CoW shadow copies.
 
-Safety guardrail:
+Safety & v2 Anti-Bypass Hardening:
 - Defaults to DRY_RUN=true unless explicitly configured otherwise inside the isolated sandbox.
-- Refuses to signal PID 1, itself, or critical system processes.
+- Never skips malicious child `bash`/`sh` scripts unconditionally; instead protects ONLY
+  critical infrastructure daemons (`init`, `systemd`, `smbd`, etc.) and the daemon's own
+  ancestor PID chain (so the defender never freezes itself or the host shell).
+- Targets process groups (`os.killpg`) when safe to stop sub-shells and forked helpers together.
 """
 
 from __future__ import annotations
@@ -16,15 +19,29 @@ import os
 import signal
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Set
 
 import psutil
 
 from entropy import CoWShadowManager
 
+# Critical infrastructure daemons ONLY — bash/sh are intentionally NOT protected so
+# rogue shell scripts run by autonomous attackers cannot bypass SIGSTOP/SIGKILL.
 PROTECTED_PROCESS_NAMES = frozenset(
-    {"init", "systemd", "smbd", "dockerd", "containerd", "sshd", "bash", "sh", "tail"}
+    {"init", "systemd", "smbd", "dockerd", "containerd", "sshd", "tail"}
 )
+
+
+def _daemon_ancestor_pids() -> Set[int]:
+    """Return PIDs of the current process and all its ancestors back to PID 1."""
+    ancestors: Set[int] = {1, os.getpid(), os.getppid()}
+    try:
+        proc = psutil.Process(os.getpid())
+        for parent in proc.parents():
+            ancestors.add(parent.pid)
+    except psutil.Error:
+        pass
+    return ancestors
 
 
 @dataclass
@@ -45,10 +62,11 @@ class AutomatedResponder:
         self.cow_manager = cow_manager
         self.paused_pids: set[int] = set()
         self.killed_pids: set[int] = set()
+        self._ancestor_pids: Set[int] = _daemon_ancestor_pids()
 
     def _is_safe_target_pid(self, pid: Optional[int]) -> bool:
-        """Prevent signaling PID 1, self, parent shell, or core system daemons."""
-        if pid is None or pid <= 1 or pid == os.getpid():
+        """Prevent signaling PID 1, daemon ancestors, or core infrastructure daemons."""
+        if pid is None or pid <= 1 or pid in self._ancestor_pids:
             return False
         try:
             proc = psutil.Process(pid)
@@ -58,8 +76,34 @@ class AutomatedResponder:
             return False
         return True
 
+    def _can_signal_process_group(self, pid: int, pgid: int) -> bool:
+        """Return True when signaling pgid will not affect the defender's own process group."""
+        if pgid <= 1 or pgid == os.getpgrp():
+            return False
+        for apid in self._ancestor_pids:
+            if apid <= 1:
+                continue
+            try:
+                if os.getpgid(apid) == pgid:
+                    return False
+            except OSError:
+                continue
+        return True
+
+    def _dispatch_signal(self, pid: int, sig: int) -> str:
+        """Signal process group when isolated, else fall back to target PID."""
+        try:
+            pgid = os.getpgid(pid)
+            if self._can_signal_process_group(pid, pgid):
+                os.killpg(pgid, sig)
+                return f"pgid {pgid} (pid {pid})"
+        except OSError:
+            pass
+        os.kill(pid, sig)
+        return f"PID {pid}"
+
     def pause_process(self, pid: Optional[int]) -> str:
-        """Stage 1: Freeze process using SIGSTOP (reversible on false positive)."""
+        """Stage 1: Freeze process (or group) using SIGSTOP (reversible on false positive)."""
         if not self._is_safe_target_pid(pid):
             return f"Stage 1 Pause skipped (no safe target PID: {pid}); SMB path flagged"
         assert pid is not None
@@ -67,9 +111,9 @@ class AutomatedResponder:
             self.paused_pids.add(pid)
             return f"[DRY-RUN] Would send SIGSTOP to PID {pid} + temporarily suspend SMB write session"
         try:
-            os.kill(pid, signal.SIGSTOP)
+            target_desc = self._dispatch_signal(pid, signal.SIGSTOP)
             self.paused_pids.add(pid)
-            return f"SIGSTOP applied to PID {pid} (process frozen; SMB write session suspended)"
+            return f"SIGSTOP applied to {target_desc} (process frozen; SMB write session suspended)"
         except OSError as exc:
             return f"SIGSTOP failed for PID {pid}: {exc}"
 
@@ -79,9 +123,9 @@ class AutomatedResponder:
             self.paused_pids.discard(pid)
             return f"[DRY-RUN] Would send SIGCONT to PID {pid}"
         try:
-            os.kill(pid, signal.SIGCONT)
+            target_desc = self._dispatch_signal(pid, signal.SIGCONT)
             self.paused_pids.discard(pid)
-            return f"SIGCONT applied to PID {pid} (process resumed)"
+            return f"SIGCONT applied to {target_desc} (process resumed)"
         except OSError as exc:
             return f"SIGCONT failed for PID {pid}: {exc}"
 
@@ -94,14 +138,14 @@ class AutomatedResponder:
             self.killed_pids.add(pid)
             return f"[DRY-RUN] Would send SIGKILL to PID {pid} + isolate endpoint network adapter"
         try:
-            os.kill(pid, signal.SIGKILL)
+            target_desc = self._dispatch_signal(pid, signal.SIGKILL)
             try:
                 psutil.Process(pid).wait(timeout=0.5)
             except (psutil.NoSuchProcess, psutil.TimeoutExpired):
                 pass
             self.paused_pids.discard(pid)
             self.killed_pids.add(pid)
-            return f"SIGKILL terminated PID {pid} in <0.1s + endpoint SMB/network quarantined"
+            return f"SIGKILL terminated {target_desc} in <0.1s + endpoint SMB/network quarantined"
         except OSError as exc:
             return f"SIGKILL note for PID {pid}: {exc}"
 
@@ -115,9 +159,8 @@ class AutomatedResponder:
 
 
 def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> ProcessInfo:
-    """Identify the likely writer process using psutil open files and cmdline heuristics."""
-    my_pid = os.getpid()
-    parent_pid = os.getppid()
+    """Identify the likely writer/reader process using open_files and cmdline heuristics."""
+    ancestor_pids = _daemon_ancestor_pids()
     target_str = str(target_path.resolve())
     target_dir = str(target_path.resolve().parent)
 
@@ -126,7 +169,7 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
     for proc in psutil.process_iter(attrs=["pid", "name", "cmdline", "status"]):
         try:
             pid = proc.info["pid"]
-            if pid in (1, my_pid, parent_pid):
+            if pid in ancestor_pids or pid <= 1:
                 continue
             status = proc.info.get("status", "")
             if status == psutil.STATUS_ZOMBIE:
@@ -135,7 +178,7 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
             cmdline_list = proc.info.get("cmdline") or []
             cmdline = " ".join(cmdline_list)
 
-            # Skip already-known safe processes or core shells
+            # Skip ONLY critical infra daemons (bash/sh scripts ARE evaluated!)
             if name in PROTECTED_PROCESS_NAMES:
                 continue
 

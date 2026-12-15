@@ -2,9 +2,10 @@
 
 🇺🇸 **English** | 🇰🇷 [한국어 (Korean)](README.ko.md)
 
-> **TL;DR**: Built for small-to-medium businesses (SMEs) and factories with zero SOC engineers. While staff work with **zero daily friction**, autonomous ransomware and *"Situational Awareness"*-grade cyber AI agents hitting your shared NAS, CAD blueprints, or accounting DB are stopped by an **Out-of-Band Guardhouse Challenge-Response (`ALPHA`/`DIAMOND`)**, **Read-Honeytoken & Honey-Cred Minefields**, **0.1-second non-LLM OS Freeze (`SIGSTOP`) + SMB Cutoff**, and an **Inbound-Blocked Pull Restic Bunker** (or zero-cost **Local Immutable Safe-Zone**).
+> **TL;DR**: Built for organizations without dedicated SOC engineers — **early-stage startups, design/video studios, accounting/law offices, medical clinics, manufacturing plants, and solo studios**. While your team works with **zero daily friction**, autonomous ransomware and [`BitterSecurity/Decepticon`](https://github.com/BitterSecurity/Decepticon)-grade cyber AI agents hitting your shared NAS, CAD blueprints, patient/client records, or accounting DB are stopped by a **Commander Login Gate**, **CSPRNG Out-of-Band Guardhouse Passphrase (`368,640` combos, zero API leak)**, **Stealth Deception & Honey-Cred Minefields**, **0.1-second non-LLM OS Freeze (`SIGSTOP`/`killpg`) + `iptables OUTPUT DROP`**, **Inline OT Modbus 502 DPI Proxy**, and an **Inbound-Blocked Pull Restic Bunker** (or zero-cost **Local Immutable Safe-Zone**).
 
-[![CI](https://img.shields.io/badge/CI-pytest%20%2B%20vite-emerald)](#9-verified-test-suite)
+[![CI](https://img.shields.io/badge/CI-30%20pytest%20%2B%20vite-emerald)](#10-verified-test-suite)
+[![Decepticon Killchain](https://img.shields.io/badge/Decepticon%208--Vector-8%2F8%20PASS-059669)](#9-counter-decepticon-v2-hardening-vs-bittersecuritydecepticon)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](#2-prerequisites-by-os)
 [![Bilingual UI](https://img.shields.io/badge/UI-EN%20%7C%20%ED%95%9C%EA%B5%AD%EC%96%B4-indigo.svg)](#4-first-5-minutes-walkthrough)
@@ -16,31 +17,32 @@
 ## Quick Navigation
 1. [Why This Exists (And 5 Anti-Patterns We Rejected)](#1-why-this-exists-and-5-anti-patterns-we-rejected)
 2. [Prerequisites (By OS)](#2-prerequisites-by-os)
-3. [3-Step Quickstart](#3-3-step-quickstart)
+3. [Quickstart: AI Coding Agent (1 Prompt) or Manual 3-Step Install](#3-quickstart-ai-coding-agent-1-prompt-or-manual-3-step-install)
 4. [First 5 Minutes Walkthrough](#4-first-5-minutes-walkthrough)
-5. [Health & Per-Item Control Center](#5-health--per-item-control-center)
+5. [12-Point Health & Per-Item Control Center](#5-12-point-health--per-item-control-center)
 6. [NAS-less Alternative (Local Safe-Zone) & Storage Hardware Guide](#6-nas-less-alternative-local-safe-zone--storage-hardware-guide)
 7. [9-Layer Military-Doctrine Defense & 4 Integrated Modules](#7-9-layer-military-doctrine-defense--4-integrated-modules)
 8. [Zero-Cost & Offline LLM Provider Switching (`llm_factory.py`)](#8-zero-cost--offline-llm-provider-switching-core-agentsllm_factorypy)
-9. [Verified Test Suite](#9-verified-test-suite)
-10. [Honest Red-Team Assessment & Roadmap](#10-honest-red-team-assessment--roadmap)
+9. [Counter-Decepticon v2 Hardening (vs. BitterSecurity/Decepticon)](#9-counter-decepticon-v2-hardening-vs-bittersecuritydecepticon)
+10. [Verified Test Suite (30 Pytest + 8 Kill-Chain Vectors)](#10-verified-test-suite)
+11. [Honest Red-Team Assessment & Roadmap](#11-honest-red-team-assessment--roadmap)
 
 ---
 
 ## 1. Why This Exists (And 5 Anti-Patterns We Rejected)
 
-Large enterprises run 24/7 SOC teams, SPAN switch mirrors, and \$100k+ SIEM clusters. Small manufacturers, tool-and-die shops, clinics, and offices have an off-the-shelf router, Windows/Linux workstations, a shared NAS with default credentials, and legacy factory PLCs sitting side-by-side. Standard endpoint antivirus catches known malware on a single PC, but fails against the four real-world failure modes that bankrupted SMEs:
+Large enterprises run 24/7 SOC teams, SPAN switch mirrors, and \$100k+ SIEM clusters. In contrast, **seed/Series-A startups, design & video production studios, tax/legal offices, local clinics, solo creator workshops, and small manufacturing plants** run off-the-shelf routers, Windows/Linux/macOS workstations, a shared NAS with default credentials, and sometimes industrial factory PLCs sitting side-by-side on the same flat LAN. Standard endpoint antivirus catches known malware signatures on one PC, but fails against the four real-world failure modes catalyzed by modern autonomous offensive agents (such as [`BitterSecurity/Decepticon`](https://github.com/BitterSecurity/Decepticon)):
 
-1. **Silent Stolen-Credential Theft (Zero Encryption)**: An attacker or autonomous AI agent hijacks an employee's PC during work hours and quietly reads CAD drawings or accounting databases — leaving antivirus silent because no files were encrypted.
-2. **Simultaneous Backup Wipe**: Mapped USB drives or SMB backup shares get encrypted in the exact same ransomware sweep.
-3. **Bricked Factory PLCs**: Aggressive enterprise vulnerability scanners crash legacy OT controllers (e.g., Modbus port 502) and halt production lines.
-4. **Inactionable Security Alerts**: Asking a non-expert factory owner at 3:00 AM whether to *"Allow lateral SMB anomaly?"* guarantees either paralysis or an accidental click.
+1. **Silent Stolen-Credential Theft (Zero Encryption)**: An attacker or autonomous AI agent hijacks an employee's PC during work hours and quietly exfiltrates CAD drawings, source code, film edits, or tax/patient DBs — leaving antivirus silent because zero files were encrypted.
+2. **Simultaneous Backup Wipe**: Mapped USB drives or SMB backup shares get encrypted or wiped in the exact same ransomware/post-exploit sweep.
+3. **Bricked Factory PLCs / Unprotected OT**: Aggressive enterprise vulnerability scanners crash legacy OT controllers, while an attacker `ics_operator` agent can directly send unauthorized Modbus port `502` write coils/registers unless an inline proxy drops them.
+4. **Inactionable Security Alerts**: Asking a non-expert studio director, clinic owner, or plant manager at 3:00 AM whether to *"Allow lateral SMB anomaly?"* guarantees either paralysis or a fatal misclick.
 
-**This project does not replace Windows Defender or built-in OS antivirus** — it pairs with them as an unattended **Command Center + Guardhouse + Immutable Backup Bunker** guarding your shared folders and factory network.
+**This project does not replace Windows Defender or built-in OS antivirus** — it pairs with them as an unattended **Command Center + Guardhouse + Inline OT Firewall + Immutable Backup Bunker** that profiles any industry from folder metadata alone and locks Modbus 502 OT gear to Passive-Only whenever detected.
 
 ### 5 Enterprise Anti-Patterns Explicitly Rejected
-- **No heavy SOC infrastructure**: Zero Wazuh/Suricata/SPAN ports or manual JSON asset maps. Everything auto-discovers on boot.
-- **No pre-approval prompts**: Ransomware encrypts thousands of files in 10 seconds. Automatic OS freeze (`SIGSTOP`) + SMB cutoff comes first; plain-language reporting comes second.
+- **No heavy SOC infrastructure**: Zero Wazuh/Suricata/SPAN ports or manual JSON asset maps. Everything auto-discovers on boot across any business domain.
+- **No pre-approval prompts**: Ransomware encrypts thousands of files in 10 seconds. Automatic OS freeze (`SIGSTOP`/`killpg`) + `iptables` / SMB cutoff comes first; plain-language reporting comes second.
 - **Zero LLMs in the 0.1s defense path**: Sub-second containment relies strictly on deterministic rules, inode/process-matching, and Shannon entropy (< 1% CPU).
 - **Zero file-body bytes sent to AI**: To prevent data leaks and token blowups, the Command Center reads **only metadata** (folder tree, filenames, sizes, timestamps — `0 bytes` of file contents).
 - **Active vaccination over passive walls**: Instead of waiting passively, non-destructive Red drills verify real attack paths to survival-critical Tier 1 folders and apply reversible 1-click patches.
@@ -92,42 +94,45 @@ bash scripts/quickstart.sh
 
 Open **`http://127.0.0.1:8000/?lang=en`** in your browser:
 
-1. **Zero-Click Auto-Profiling (~5 seconds)**: Without choosing an industry from a dropdown, Command Center inspects network nodes and folder metadata (`0 file bytes`) to detect your business profile, lock industrial OT devices to Passive-Only mode, classify Tier 1 survival assets, and prepare tailored Red/Blue checks.
-2. **Open `Health & Per-Item Control Center`**: Switch to the right-hand tab to inspect all 10 defense checks and your real-time **Operations & Readiness Score (0–100)**.
-3. **Click `[Auto-Fix All Safe Items]` (optional) or Test Individual Fixes**: Pull fresh Restic snapshots, register persistence baselines, or auto-harden weak NAS credentials (`admin/1234`) with copyable staff notices and 1-click rollback.
-4. **Share Today's Guardhouse Passphrase Off-Host**: Back on `Command Center (Defense Ops)`, click `Reveal Response` to see today's Challenge/Response pair (e.g., `ALPHA / DIAMOND`). Write it on a factory whiteboard or announce it verbally — **never save it inside staff PCs or shared folders**.
-5. **Run a Safe Live Drill**: Click **`4. Ransomware Freeze/Recover Drill`** or **`5. Read-Honeytoken AI Trap Drill`** in the One-Click Immune Control Panel to watch sub-second sandbox containment, Copy-on-Write local recovery, and 3-line executive reporting in action.
+1. **Unlock the Commander Login Gate (~10 seconds)**: Read the 6-digit startup **Commander PIN** printed in your terminal (`[commander-auth] Auth enforced | Commander PIN=...`) or in local `.runtime/commander_credentials.json` (`chmod 0600`), and sign in. Unauthenticated `GET /api/status` calls return HTTP `401` and Guardhouse secrets never leak over public endpoints.
+2. **Zero-Click Auto-Profiling (~5 seconds)**: Without choosing an industry from a dropdown, Command Center inspects network nodes and folder metadata (`0 file bytes`) to detect your business profile, lock industrial OT devices to Passive-Only mode, classify Tier 1 survival assets, and prepare tailored Red/Blue checks.
+3. **Open `Health & Per-Item Control Center`**: Switch to the right-hand tab to inspect all **12 defense checks** and your real-time **Operations & Readiness Score (0–100)**.
+4. **Click `[Auto-Fix All Safe Items]` (optional) or Test Individual Fixes**: Pull fresh Restic snapshots, verify Control-Plane Auth & Inline Modbus Firewall checks, register extended persistence baselines (`systemd`, `sudoers.d`, `ld.so.preload`), or auto-harden weak NAS credentials (`admin/1234`) with copyable staff notices and 1-click rollback.
+5. **Share Today's Guardhouse Passphrase Off-Host**: Back on `Command Center (Defense Ops)`, click `Reveal Response` (triggers authenticated `POST /api/guardhouse/reveal-response`) to see today's Challenge/Response pair. Write it on an office whiteboard or announce it verbally — **never save it inside staff PCs or shared folders**.
+6. **Run Live Drills or the 8-Vector Benchmark**: Click **`4. Ransomware Freeze/Recover Drill`**, **`5. Read-Honeytoken AI Trap Drill`**, or **`Run 8-Vector Decepticon Benchmark`** inside `#decepticon-benchmark-section` to inspect live sub-second containment and Modbus 502 DPI telemetry.
 
 ![Command Center main screen showing zero-click auto-profiling and OT protection](docs/images/en/01-command-center-hero.png)
-*Live UI capture: Zero-click Command Center profiling classifying Tier 1 CAD/ERP shares (`0 file bytes` read) and locking `mock-ot-plc` (`Modbus 502`) to Passive-Only mode.*
+*Live UI capture: Authenticated Command Center (`Lock Session` gate enabled) classifying Tier 1 CAD/ERP shares (`0 file bytes` read) and locking `mock-ot-plc` (`Modbus 502`) to Passive-Only mode.*
 
 ![One-Click Immune Control Panel and 3-Line Executive Security Reports](docs/images/en/03-control-panel-and-reports.png)
 *Live UI capture: Sandbox live drill controls and Pydantic-structured 3-line executive reports ("What Happened", "Business Impact If Ignored", "Current Protection Status") with safe 1-click remediation.*
 
 ---
 
-## 5. Health & Per-Item Control Center
+## 5. 12-Point Health & Per-Item Control Center
 
-A dedicated **10-Point Real-Time Security Checklist** lets non-technical owners confirm every defense layer is healthy and fix isolated warnings with dedicated 1-click buttons:
+A dedicated **12-Point Real-Time Security Checklist** lets non-technical owners confirm every defense layer is healthy and fix isolated warnings with dedicated 1-click buttons:
 
 - **Operations & Readiness Score (0–100)** with color-coded `Healthy` / `Attention` / `Critical Exposure` badges.
 - **"Why does this matter?"** plain-English explanation inside every card.
-- **Individual 1-click controls** for all 10 layers:
+- **Individual 1-click controls** for all 12 layers:
   1. Isolated Network & Protection Nodes (`4 Containers` + Vault `INPUT=DROP`)
   2. Command Center Auto-Profiling & Tier 1 Protection (`0-byte metadata`)
   3. Immutable Pull-Only Restic Bunker (`vault_ro` pull snapshots)
   4. Physically Isolated Storage / Local Immutable Safe-Zone (`0444/0555` + `SHA-256`)
   5. Shared NAS Weak Admin Password Block (with copyable staff notice & 1-click rollback)
   6. Industrial OT / PLC (`Modbus 502`) Hardcoded Passive-Only Guardrail
-  7. Out-of-Band Daily Passphrase & Exfil Gate (instant rotation + pending hold tracking)
+  7. Out-of-Band Daily Passphrase & Exfil Gate (`368,640` CSPRNG pool, auth-only reveal, 3-strike hold)
   8. 24/7 Autonomous Background Patrol Scheduler (sweeps, egress customs, midnight rotation)
-  9. Reboot Persistence Anchor Integrity (`cron`, `profile.d`, SSH keys, `UID 0` accounts, 1-click clean)
-  10. Egress Allowlist & C2 Beacon Inspection (live socket & Vault firewall verification)
+  9. Reboot Persistence Anchor Integrity (`systemd`, `ld.so.preload`, `sudoers.d`, shell rc, `cron`, SSH keys, `UID 0`)
+  10. Egress Allowlist, Jittered C2 & Live `iptables` Drop Inspection
+  11. **Control-Plane Commander Auth & Zero-Leak Guardhouse Gate** (`HTTP 401` enforcement + IP rate limit)
+  12. **Inline Modbus 502 DPI Firewall & Stealth Deception Traps** (`0x01` write block + `/.env` / DMS lures)
 
-![Health & Per-Item Control Center showing score banner and items 1 through 4](docs/images/en/04-health-control-center.png)
-*Live UI capture: Operations & Readiness Score banner (`90 / 100`), `[Auto-Fix All Safe Items]`, and isolated per-item control cards.*
+![Health & Per-Item Control Center showing score banner and 12-point checklist](docs/images/en/04-health-control-center.png)
+*Live UI capture: Operations & Readiness Score banner (`96 / 100`), `[Auto-Fix All Safe Items]`, and isolated 12-point per-item control cards.*
 
-> 📖 **Full guide to all 10 checks, rollback steps, and troubleshooting FAQ**: see [**Operations & Control Manual (`docs/OPERATIONS_GUIDE.md`)**](docs/OPERATIONS_GUIDE.md).
+> 📖 **Full guide to controls, rollback steps, and troubleshooting FAQ**: see [**Operations & Control Manual (`docs/OPERATIONS_GUIDE.md`)**](docs/OPERATIONS_GUIDE.md).
 
 ---
 
@@ -212,39 +217,64 @@ flowchart LR
 
 ---
 
-## 9. Verified Test Suite
+## 9. Counter-Decepticon v2 Hardening (vs. `BitterSecurity/Decepticon`)
 
-Run unit tests (no Docker required) and full live sandbox E2E tests (with sandbox containers up):
+To ensure defense holds against modern multi-agent autonomous pentesting frameworks like [**`BitterSecurity/Decepticon`**](https://github.com/BitterSecurity/Decepticon) (`docs/agents.md`, `docs/engagement-workflow.md`, `CVE-2026-61732` control-plane hygiene), v2 closes **7 real gaps** found in v1:
 
-```bash
-# 1) Unit & i18n verification suite (20 tests, zero external API keys required)
-./.venv/bin/pytest -v tests/test_unit_core.py
+- **P0 · Commander Control-Plane Auth & Zero-Leak Guardhouse**: Unauthenticated `GET /api/status` now returns HTTP `401`, `response_word` never leaves `/api/status` (revealed only via authenticated `POST /api/guardhouse/reveal-response`), and `GuardhouseManager` upgraded from `tm_yday % 7` to a CSPRNG **368,640-combo (`18.49 bits`)** pool with IP brute-force rate limiting.
+- **P0 · `bash`/`sh` Bypass Closed**: Removed `"bash"`/`"sh"` from `PROTECTED_PROCESS_NAMES` so malicious shell scripts are frozen/killed via `SIGSTOP` + `os.killpg`.
+- **P1 · Zero-Giveaway Stealth Deception**: Removed `"tarpit"`/`"auxiliary_notice"` giveaways that trigger `PromptInjectionShield` aborts; added `/.env`, `/.git/config`, `/admin/login`, and DMS paginated ERP traps (`ReconTrapDetector`).
+- **P2 · Inline OT Modbus 502 DPI Firewall + Live `iptables` + Expanded Persistence**: Placed [`modbus_guard_proxy.py`](sandbox/mock-ot-plc/modbus_guard_proxy.py) inline in front of the PLC (`0.0.0.0:502` -> `127.0.0.1:1502`) to permit passive reads (`0x03`) while returning Modbus Exception `0x01` on writes (`0x05`/`0x06`/`0x10`); added Sliver jitter C2 detection (`0.22 < CV <= 0.65`) with real `iptables OUTPUT DROP` inside `sme-victim-pc`; expanded persistence hashing to `systemd`, `ld.so.preload`, `sudoers.d`, shell rc, and `fanotify` awareness.
 
-# 2) Full 4-container Docker sandbox E2E integration suite (3 end-to-end tests)
-./.venv/bin/pytest -v tests/test_e2e_immune_system.py
-```
+![Commander Login Gate protecting API control plane](docs/images/en/08-commander-auth-gate.png)
+*P0 Commander Auth Gate enforcing startup PIN / `HttpOnly; SameSite=Strict` cookies before exposing telemetry or Guardhouse reveals.*
 
-Verified locally:
-- `tests/test_unit_core.py`: **20 passed** (covers value triage, OT Modbus 502 hardcoded block, Shannon entropy & cold-file detection, Copy-on-Write recovery, Guardhouse salted SHA-256 Challenge-Response, Counter-AI honeytokens/tarpit/persistence/egress/watermarks, storage advisor Local Safe-Zone tampering detection, strict ASCII whitespace hygiene across all `.py` files, and full `en` localization with zero stray Hangul).
-- `tests/test_e2e_immune_system.py`: **3 passed** (exercises live SMB `INPUT=DROP` vault verification, Red weak-password discovery -> 1-click hardening -> rollback, ransomware simulation `SIGSTOP` + CoW recovery, Guardhouse 3-strike SMB cutoff, Counter-AI live persistence sweep & clean removal, and NAS-less Local Safe-Zone `0444/0555` + `SHA-256` end-to-end).
+![Counter-Decepticon 8-Vector Verification Panel](docs/images/en/09-decepticon-defense-benchmark.png)
+*v2 `#decepticon-benchmark-section`: `8 / 8 PASSED (100.0%)` across Recon, Analyst, Exploit + `finding_verifier`, `bash` bypass, Sliver jitter C2, `systemd`/`sudoers.d` persistence, `ics_operator` Modbus 502 writes, and Pull Vault survival.*
+
+> 📖 **Full flaw-by-flaw comparison, evidence & lab instructions**: see [**`docs/DECEPTICON_HARDENING.md`**](docs/DECEPTICON_HARDENING.md) and the isolated BYOK purple-team lab in [**`labs/decepticon-purple-team/README.md`**](labs/decepticon-purple-team/README.md).  
+> **Transparency Note**: The 8-vector benchmark executes real OS/network attack probes (HTTP 401/lure crawl, `smbclient`, `SIGSTOP`, `iptables OUTPUT DROP`, `systemd`/`sudoers`, raw Modbus TCP frames) deterministically at **\$0 LLM cost**; live LLM `BitterSecurity/Decepticon` attachment is provided separately via `labs/decepticon-purple-team/`.
 
 ---
 
-## 10. Honest Red-Team Assessment & Roadmap
+## 10. Verified Test Suite
+
+Run unit + Counter-Decepticon suites (no Docker required), full live sandbox E2E tests, and the 8-vector Decepticon benchmark:
+
+```bash
+# 1) Offline unit + Counter-Decepticon suites (27 tests, zero Docker or API keys needed)
+./.venv/bin/pytest -v tests/test_unit_core.py tests/test_decepticon_defense.py
+
+# 2) Full 4-container Docker sandbox E2E integration suite (3 tests; 30 passed total)
+./.venv/bin/pytest -v tests/test_e2e_immune_system.py
+
+# 3) Standalone 8-vector Decepticon-Killchain red-vs-blue benchmark (8 / 8 PASSED)
+./.venv/bin/python scripts/decepticon_redteam_benchmark.py
+```
+
+Verified locally:
+- `tests/test_unit_core.py`: **20 passed** (value triage, OT Modbus 502 block, entropy & cold-file detection, CoW recovery, Guardhouse salted SHA-256, Counter-AI traps, Local Safe-Zone, ASCII whitespace hygiene, full `en` localization).
+- `tests/test_decepticon_defense.py`: **7 passed** (Commander PIN/token auth & IP 429 rate-limit, CSPRNG `368,640` zero-leak Guardhouse, `bash`/`sh` whitelist bypass closed + `killpg`, zero-giveaway stealth tarpit + recon lures, jittered C2 + `iptables` args, inline Modbus DPI frame enforcement, extended persistence & kernel `fanotify` helper).
+- `tests/test_e2e_immune_system.py`: **3 passed** (`401` Auth Gate, login + `reveal-response`, 12-item Health Center, SMB quarantine, live `victim-pc` `iptables OUTPUT DROP`, Modbus 502 DPI probe, ransomware `SIGSTOP`/CoW, NAS-less Local Safe-Zone, and `/api/decepticon/run-benchmark` **8/8**).
+- `scripts/decepticon_redteam_benchmark.py`: **8 / 8 PASSED (`100.0%`)** saved to [`docs/benchmarks/decepticon_benchmark_results.json`](docs/benchmarks/decepticon_benchmark_results.json).
+
+---
+
+## 11. Honest Red-Team Assessment & Roadmap
 
 We explicitly document both mathematical strengths and realistic boundaries rather than overclaiming:
 
 ### Hard Architectural Guarantees Against Frontier Cyber Agents
-1. **Out-of-Band Guardhouse (`GuardhouseManager`)**: Today's passphrase resides strictly off-host while validation uses salted SHA-256 (`hmac.compare_digest`). Neither prompt injection nor local disk exfiltration can compute the answer.
-2. **Inbound-Dropped Pull Vault & `0444` Safe-Zone**: `INPUT=DROP` + `vault_ro` pull (or `0700`/`0444/0555` + SHA-256) blocks backup destruction by compromised workstations.
-3. **Zero-False-Positive Lures (`erp_superadmin` & Read-Honeytokens)**: Goal-directed AI scanners touch synthetic bait credentials/files that legitimate staff never invoke.
-4. **0.1s High-Velocity Containment**: Mass encryption or sudden bulk exfiltration hits immediate OS `SIGSTOP`/`SIGKILL` and NAS SMB session termination.
+1. **Control-Plane Auth + Off-Host CSPRNG Guardhouse**: `/api/status` requires Commander Auth, daily passphrases draw from **368,640** CSPRNG combos (`18.49 bits`) with IP rate limiting, and `response_word` never touches `/api/status` or staff PCs.
+2. **Inbound-Dropped Pull Vault, `0444` Safe-Zone & Inline OT Firewall**: `INPUT=DROP` + `vault_ro` pull (or `0700`/`0444/0555` + SHA-256) blocks backup destruction, while `modbus_guard_proxy.py` blocks unauthorized Modbus `0x05`/`0x06`/`0x10` writes at TCP `:502`.
+3. **Zero-Giveaway Stealth Lures (`erp_superadmin`, `/.env`, `/.git/config`)**: Deception payloads remove trap markers spotted by LLM `PromptInjectionShield` filters and trap scanning/verifier agents with zero false positives.
+4. **0.1s Non-LLM Containment & Live `iptables` Drop**: Mass encryption, `bash`/`sh` scripts touching Tier 1 shares, and fixed/jittered C2 beacons trigger immediate `SIGSTOP`/`SIGKILL` (`killpg`), NAS SMB cutoff, and `iptables OUTPUT DROP`.
 
-### 3 Honest Limitations (And Why Physical Separation Still Matters)
-- **Kernel Rootkits / Full Physical `root` Compromise**: If an attacker already holds kernel or `root` privileges on the *same* single machine, they can disable userspace daemons — which is why our Storage Advisor urges adding physically isolated Pull storage or weekly offline USB rotation for multi-workstation shops.
-- **In-Memory Living-off-the-Land Inside Legitimate Apps**: Malicious logic injected into an actively open CAD/ERP process stealing one valid blueprint per workday resembles normal staff usage at the syscall boundary (mitigated by Egress Customs allowlists and Canary Watermarks).
-- **Human Social Engineering / Voice Phishing**: Tricking an employee over phone or chat into divulging today's passphrase is an organizational discipline problem, not a software bug.
-- **Live Production Scope Note**: The current release provides full Docker sandbox orchestration for pilot deployment, validation, and appliance hardening — see [SECURITY.md](SECURITY.md) before pointing remediation actions at live production hosts.
+### Honest Boundaries (And Why Physical Separation Still Matters)
+- **Kernel Rootkits / Full Physical `root` Compromise**: If an attacker already holds kernel or `root` privileges on the *same* single machine, they can disable userspace daemons — physically isolated Pull Bunkers or weekly offline USB rotation remain essential.
+- **In-Memory Living-off-the-Land Inside Legitimate Apps**: Malicious logic injected into an actively open CAD/ERP process stealing one valid blueprint per workday resembles normal staff usage at the syscall boundary (mitigated by Egress Customs `iptables` drops and Canary Watermarks).
+- **Human Social Engineering & Unprivileged `fanotify` Scope**: Phone/chat phishing is an organizational discipline problem; additionally, Linux `fanotify_init` requires privileged capabilities (`CAP_SYS_ADMIN`), so unprivileged hosts automatically fall back to `watchdog_fallback`.
+- **Benchmark vs. Paid LLM Agent Runs**: Our automated verification runs real OS/network probes at `\$0` (`DRY_RUN=true` sandbox scope). Full LLM-driven `BitterSecurity/Decepticon` battles require your own model API key via `labs/decepticon-purple-team/`. See [SECURITY.md](SECURITY.md) before pointing actions at live production hosts.
 
 ### Roadmap
 - [ ] Pre-built single-boot Linux appliance image for low-power Intel N100 mini-PCs
@@ -256,6 +286,8 @@ We explicitly document both mathematical strengths and realistic boundaries rath
 
 ## Documentation & License
 
+- 🛡️ [**Counter-Decepticon v2 Hardening Report (`docs/DECEPTICON_HARDENING.md`)**](docs/DECEPTICON_HARDENING.md) | [**한국어 보고서**](docs/DECEPTICON_HARDENING.ko.md)
+- 🧪 [**Decepticon Purple-Team Lab (`labs/decepticon-purple-team/`)**](labs/decepticon-purple-team/README.md)
 - 🤖 [**AI Coding Agent Install & Safety Runbook (`AGENTS.md`)**](AGENTS.md)
 - 🩺 [**Operations & Per-Item Control Manual (`docs/OPERATIONS_GUIDE.md`)**](docs/OPERATIONS_GUIDE.md)
 - 💾 [**NAS-less Safe-Zone & Storage Hardware Guide (`docs/STORAGE_GUIDE.md`)**](docs/STORAGE_GUIDE.md)

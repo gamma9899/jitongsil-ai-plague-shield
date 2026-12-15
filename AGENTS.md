@@ -30,12 +30,12 @@ This safely:
 > **Language preference**: If the user asked in Korean or prefers Korean UI by default, set `UI_LANG=ko` in `.env` (or pass `?lang=ko` in the URL). The UI also supports instant live `[EN | 한국어]` switching at runtime.
 
 ### Step 3 — Verify Installation With Automated Tests
-Run the offline-safe unit test suite first (zero Docker/API side effects):
+Run the offline-safe unit & Counter-Decepticon test suites first (zero Docker/API side effects):
 ```bash
-./.venv/bin/pytest -q tests/test_unit_core.py
+./.venv/bin/pytest -q tests/test_unit_core.py tests/test_decepticon_defense.py
 ```
-Expect **20 passed**.  
-*(Optional full E2E verification across the 4 live containers: `./.venv/bin/pytest -q tests/test_e2e_immune_system.py` -> expect **3 passed**.)*
+Expect **27 passed**.  
+*(Optional full E2E verification across the 4 live containers: `./.venv/bin/pytest -q tests/test_e2e_immune_system.py` -> expect **3 passed** (total **30 passed**). To run the 8-vector live Decepticon benchmark harness: `./.venv/bin/python scripts/decepticon_redteam_benchmark.py` -> expect **8 / 8 PASSED**.)*
 
 ### Step 4 — Start the Web Dashboard Cleanly
 Launch the FastAPI + React dashboard server in the background (or detached session so your turn does not block):
@@ -45,7 +45,7 @@ LLM_MOCK_MODE=true \
 AUTO_BOOTSTRAP_ON_START=true \
 ./.venv/bin/uvicorn api:app --app-dir core-agents --host 127.0.0.1 --port 8000
 ```
-Wait briefly until `Uvicorn running on http://127.0.0.1:8000` appears, and confirm `GET http://127.0.0.1:8000/api/status` returns HTTP `200`.
+Wait briefly until `Uvicorn running on http://127.0.0.1:8000` appears, and confirm `GET http://127.0.0.1:8000/api/auth/session` returns HTTP `200` (while unauthenticated `GET http://127.0.0.1:8000/api/status` intentionally returns HTTP `401`). Read the startup 6-digit `Commander PIN` printed in `[commander-auth] Auth enforced | Commander PIN=...` (also saved `chmod 0600` at `.runtime/commander_credentials.json`).
 
 ### Step 5 — Hand Off Clearly to the User
 Report:
@@ -53,7 +53,8 @@ Report:
 2. The dashboard URL to open in their browser:
    - English: `http://127.0.0.1:8000/?lang=en`
    - 한국어: `http://127.0.0.1:8000/?lang=ko`
-3. One critical security reminder: share today's Guardhouse Challenge/Response passphrase **strictly off-host** (whiteboard/verbal briefing), never saved in a text file on staff PCs.
+3. Where to find their local **Commander PIN** (`[commander-auth]` terminal log or `.runtime/commander_credentials.json` on the host — never commit `.runtime/` or paste credentials into public chats).
+4. One critical security reminder: after signing in and clicking `Reveal Response`, share today's Guardhouse Challenge/Response passphrase **strictly off-host** (whiteboard/verbal briefing), never saved in a text file on staff PCs.
 
 ---
 
@@ -64,11 +65,11 @@ If the user asks you to extend or customize this codebase, obey every invariant 
 1. **Host & LAN Isolation (`DRY_RUN=true`)**:
    - Keep `DRY_RUN=true` and run active scans/containment drills only against the sandbox bridge `sme-sandbox-net`. Never aim scanners or SMB termination scripts at real office/factory networks unless the user explicitly configures production targets and reviews [SECURITY.md](SECURITY.md).
 2. **Hardcoded OT / PLC Guardrail (`Modbus 502`)**:
-   - Never weaken schema or runtime checks in [core-agents/red_blue_loop/](core-agents/red_blue_loop/) or [shared/schemas.py](shared/schemas.py) that force industrial/OT gear into `Passive-Only` mode.
+   - Never weaken schema, inline DPI proxy ([`core-agents/counter_ai/modbus_firewall.py`](core-agents/counter_ai/modbus_firewall.py)), or runtime checks in [core-agents/red_blue_loop/](core-agents/red_blue_loop/) and [shared/schemas.py](shared/schemas.py) that force industrial/OT gear into `Passive-Only` mode.
 3. **Zero LLMs in 0.1s Path & 0 File-Body Bytes to AI**:
    - Real-time interception in [endpoint-daemon/](endpoint-daemon/) must stay deterministic (`< 1%` CPU, zero LLM calls).
    - Never send raw file contents (`.dwg`, `.xlsx`, `.bak`, documents) to [core-agents/llm_factory.py](core-agents/llm_factory.py) — metadata only.
-4. **Never Persist Guardhouse Answers on Host**:
-   - Never save plain-text daily Guardhouse answers inside shared folders, environment variables, or repository files. Server verification uses salted SHA-256 (`hmac.compare_digest`).
+4. **Control-Plane Zero-Leak & Off-Host Guardhouse Discipline**:
+   - Never expose `response_word` in unauthenticated or `/api/status` payloads; keep `.runtime/` untracked by git and reveal answers strictly via authenticated `POST /api/guardhouse/reveal-response` using salted SHA-256 (`hmac.compare_digest`).
 5. **Python Whitespace Hygiene**:
    - Every `.py` file must use standard ASCII spaces (`U+0020`) only (`test_python_files_use_ascii_spaces_only` enforces zero non-breaking spaces `U+00A0`).

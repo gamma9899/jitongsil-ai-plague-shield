@@ -33,6 +33,10 @@ SIGNAL_INTENT_WEIGHTS: Dict[AnomalySignalType, int] = {
     AnomalySignalType.TARPIT_INTRUSION_TRAPPED: 85,
     AnomalySignalType.HONEY_CREDENTIAL_USED: 100,
     AnomalySignalType.CANARY_WATERMARK_OPENED: 100,
+    AnomalySignalType.RECON_SCAN_DETECTED: 75,
+    AnomalySignalType.HONEYPOT_LURE_TRIGGERED: 95,
+    AnomalySignalType.JITTERED_C2_SUSPECTED: 90,
+    AnomalySignalType.OT_MODBUS_WRITE_BLOCKED: 100,
     AnomalySignalType.INTENT_TRAJECTORY_EXCEEDED: 0,
 }
 
