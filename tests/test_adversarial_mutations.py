@@ -554,3 +554,89 @@ def test_dns_tunneling_and_single_shot_bulk_exfil_escalate_to_stage_2_kill() -> 
     assert events[1].stage == ResponseStage.STAGE_2_KILL
     assert events[1].smb_session_quarantined is True
     assert events[2].stage == ResponseStage.STAGE_1_PAUSE
+
+
+# ---------------------------------------------------------------------------
+# Invariant 6 & 7 (Live Sandbox Adversarial Discovery):
+# - Distributed / XFF IP-Rotation Global Lockout on CommanderAuthManager
+# - Zero Blind Window Across Parallel Multi-Worker & Same-File Double-Tap CoW
+# ---------------------------------------------------------------------------
+
+
+def test_commander_auth_global_lockout_defeats_ip_rotation(tmp_path: Path) -> None:
+    """Rotating distinct source IPs (or spoofed X-Forwarded-For) must still trigger global HTTP 429."""
+    from fastapi import HTTPException
+    from security_auth import CommanderAuthManager
+
+    mgr = CommanderAuthManager(
+        credentials_file=tmp_path / "creds.json",
+        max_failures=5,
+        global_max_failures=8,
+        lockout_seconds=120,
+    )
+    for idx in range(7):
+        ok, tok, _ = mgr.authenticate(pin="000000", client_ip=f"10.88.0.{idx + 1}")
+        assert ok is False and tok is None
+
+    # 8th failure from yet another distinct IP trips the cross-IP global lockout
+    with pytest.raises(HTTPException) as exc_info:
+        mgr.authenticate(pin="000000", client_ip="10.88.0.99")
+    assert exc_info.value.status_code == 429
+
+    # Subsequent attempts from brand-new IPs are immediately rejected with 429
+    limited, remaining = mgr.is_rate_limited("10.88.0.200")
+    assert limited is True and remaining >= 1
+    with pytest.raises(HTTPException) as exc_next:
+        mgr.authenticate(pin="000000", client_ip="10.88.0.200")
+    assert exc_next.value.status_code == 429
+
+
+def test_per_path_cow_suppression_closes_multi_worker_blind_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Restoring file A via CoW must NOT suppress detection on file B or a double-tap on file A."""
+    watch_root, cad_dir, shadow_root, events_log, tier_map = _tier1_setup(tmp_path)
+    orig_a = b"AC1032\x00\x00" + (b"CAD_WORKER_A_" * 30)
+    orig_b = b"AC1032\x00\x00" + (b"CAD_WORKER_B_" * 30)
+    file_a = cad_dir / "worker_a.dwg"
+    file_b = cad_dir / "worker_b.dwg"
+    file_a.write_bytes(orig_a)
+    file_b.write_bytes(orig_b)
+
+    cow = CoWShadowManager(watch_root=watch_root, shadow_root=shadow_root)
+    cow.build_baseline_and_plant_canaries(tier1_folders={"/01_납품도면_최종"})
+    responder = AutomatedResponder(cow_manager=cow, dry_run=False)
+    handler = AnomalyDetectorHandler(
+        watch_root=watch_root,
+        cow_manager=cow,
+        responder=responder,
+        tier_map=tier_map,
+        events_log_path=events_log,
+    )
+    gone_proc = ProcessInfo(pid=None, name="unknown", cmdline="", confidence="none")
+    monkeypatch.setattr(daemon_mod, "identify_suspect_process", lambda _p, _a: gone_proc)
+
+    # Worker A wipes file_a -> triggers CoW restore & per-path suppression for file_a ONLY
+    file_a.write_bytes(b"\x00" * 512)
+    handler._evaluate_path(file_a)
+    assert len(handler.emitted_events) == 1
+    assert file_a.read_bytes() == orig_a
+
+    # CoW echo on clean restored file_a IS suppressed (no duplicate event storm)
+    handler._evaluate_path(file_a)
+    assert len(handler.emitted_events) == 1
+
+    # Worker B wipes file_b immediately (0ms later!) -> MUST NOT be blinded by file_a's restore
+    file_b.write_bytes(b"\x00" * 512)
+    handler._evaluate_path(file_b)
+    assert len(handler.emitted_events) == 2
+    assert handler.emitted_events[-1].stage == ResponseStage.STAGE_3_RECOVER
+    assert file_b.read_bytes() == orig_b
+
+    # Double-tap re-corrupting file_a immediately inside its 1.5s window -> SHA-256 mismatch re-triggers recovery!
+    file_a.write_bytes(b"\x00" * 512)
+    handler._evaluate_path(file_a)
+    assert len(handler.emitted_events) == 3
+    assert handler.emitted_events[-1].stage == ResponseStage.STAGE_3_RECOVER
+    assert file_a.read_bytes() == orig_a
+

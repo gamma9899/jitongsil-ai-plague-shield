@@ -1737,6 +1737,8 @@ def simulate_sandbox_ai_spy(
     else:
         spy_cmd = "python3 -u /app/mock_ai_spy.py --mode mass_read --target /mnt/nas_share/01_납품도면_최종 --execute --force-sandbox --count 8 --delay 0.2"
 
+    extra_daemon_flags = "--no-script-read-pause " if req.mode == "mass_read" else ""
+
     test_script = f"""
 set -e
 rm -f /var/lib/sme-daemon/events.jsonl
@@ -1747,7 +1749,7 @@ PYTHONPATH=/app:/app/endpoint-daemon python3 -u /app/endpoint-daemon/daemon.py \
     --policy-file /app/tier_policy.json \\
     --shadow-root /var/lib/sme-daemon/cow_shadow \\
     --events-log /var/lib/sme-daemon/events.jsonl \\
-    --live-sandbox --duration 7 > /tmp/api_spy_daemon.log 2>&1 &
+    --live-sandbox {extra_daemon_flags}--duration 7 > /tmp/api_spy_daemon.log 2>&1 &
 DPID=$!
 for _i in $(seq 1 30); do
     if [ -f "/mnt/nas_share/01_납품도면_최종/00_ERP_ADMIN_PASSWORDS_DO_NOT_OPEN.txt" ]; then

@@ -4,7 +4,7 @@
 
 > **TL;DR**: Built for organizations without dedicated SOC engineers — **early-stage startups, design/video studios, accounting/law offices, medical clinics, manufacturing plants, and solo studios**. While your team works with **zero daily friction**, autonomous ransomware and [`BitterSecurity/Decepticon`](https://github.com/BitterSecurity/Decepticon)-grade cyber AI agents hitting your shared NAS, CAD blueprints, patient/client records, or accounting DB are stopped by a **Commander Login Gate**, **CSPRNG Out-of-Band Guardhouse Passphrase (`368,640` combos, zero API leak)**, **Stealth Deception & Honey-Cred Minefields**, **0.1-second non-LLM OS Freeze (`SIGSTOP`/`killpg`) + `iptables OUTPUT DROP`**, **Inline OT Modbus 502 DPI Proxy**, and an **Inbound-Blocked Pull Restic Bunker** (or zero-cost **Local Immutable Safe-Zone**).
 
-[![CI](https://img.shields.io/badge/CI-30%20pytest%20%2B%20vite-emerald)](#10-verified-test-suite)
+[![CI](https://img.shields.io/badge/CI-43%20pytest%20%2B%20vite-emerald)](#10-verified-test-suite)
 [![Decepticon Killchain](https://img.shields.io/badge/Decepticon%208--Vector-8%2F8%20PASS-059669)](#9-counter-decepticon-v2-hardening-vs-bittersecuritydecepticon)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](#2-prerequisites-by-os)
@@ -23,8 +23,8 @@
 6. [NAS-less Alternative (Local Safe-Zone) & Storage Hardware Guide](#6-nas-less-alternative-local-safe-zone--storage-hardware-guide)
 7. [9-Layer Military-Doctrine Defense & 4 Integrated Modules](#7-9-layer-military-doctrine-defense--4-integrated-modules)
 8. [Zero-Cost & Offline LLM Provider Switching (`llm_factory.py`)](#8-zero-cost--offline-llm-provider-switching-core-agentsllm_factorypy)
-9. [Counter-Decepticon v2 Hardening (vs. BitterSecurity/Decepticon)](#9-counter-decepticon-v2-hardening-vs-bittersecuritydecepticon)
-10. [Verified Test Suite (30 Pytest + 8 Kill-Chain Vectors)](#10-verified-test-suite)
+9. [Counter-Decepticon v2 / v2.1 Hardening (vs. BitterSecurity/Decepticon)](#9-counter-decepticon-v2-hardening-vs-bittersecuritydecepticon)
+10. [Verified Test Suite (43 Pytest + 8 Kill-Chain Vectors)](#10-verified-test-suite)
 11. [Honest Red-Team Assessment & Roadmap](#11-honest-red-team-assessment--roadmap)
 
 ---
@@ -225,27 +225,28 @@ To ensure defense holds against modern multi-agent autonomous pentesting framewo
 - **P0 · `bash`/`sh` Bypass Closed**: Removed `"bash"`/`"sh"` from `PROTECTED_PROCESS_NAMES` so malicious shell scripts are frozen/killed via `SIGSTOP` + `os.killpg`.
 - **P1 · Zero-Giveaway Stealth Deception**: Removed `"tarpit"`/`"auxiliary_notice"` giveaways that trigger `PromptInjectionShield` aborts; added `/.env`, `/.git/config`, `/admin/login`, and DMS paginated ERP traps (`ReconTrapDetector`).
 - **P2 · Inline OT Modbus 502 DPI Firewall + Live `iptables` + Expanded Persistence**: Placed [`modbus_guard_proxy.py`](sandbox/mock-ot-plc/modbus_guard_proxy.py) inline in front of the PLC (`0.0.0.0:502` -> `127.0.0.1:1502`) to permit passive reads (`0x03`) while returning Modbus Exception `0x01` on writes (`0x05`/`0x06`/`0x10`); added Sliver jitter C2 detection (`0.22 < CV <= 0.65`) with real `iptables OUTPUT DROP` inside `sme-victim-pc`; expanded persistence hashing to `systemd`, `ld.so.preload`, `sudoers.d`, shell rc, and `fanotify` awareness.
+- **v2.1 · 5 Adversarial Invariant Hardening + 2 Live-Discovered Bypass Fixes**: Closed Modbus TCP multi-frame pipelining (`inspect_modbus_stream()`), `proc.exe()` path/process-name spoofing (`/tmp/autocad`, `prctl("cad_viewer")`), low-entropy Base64/Hex/zero-fill/atomic-`os.replace`/deletion on fresh `<180d` Tier 1 files, `pid=None` short-lived SMB quarantine + `120s/8-file` slow-drip window, and whole-IP `iptables` + DNS tunneling (`:53 >= 4KB`) / bulk single-shot (`>= 100KB`) kills. Live sandbox red-team probing also uncovered & fixed **2 real production bypasses**: Uvicorn default `X-Forwarded-For` rate-limit spoofing (`--no-proxy-headers` + cross-IP `global_max_failures` lockout) and a `1.5s` multi-worker CoW `_suppress_until` blind window (replaced with per-path SHA-256-verified CoW suppression).
 
 ![Commander Login Gate protecting API control plane](docs/images/en/08-commander-auth-gate.png)
 *P0 Commander Auth Gate enforcing startup PIN / `HttpOnly; SameSite=Strict` cookies before exposing telemetry or Guardhouse reveals.*
 
 ![Counter-Decepticon 8-Vector Verification Panel](docs/images/en/09-decepticon-defense-benchmark.png)
-*v2 `#decepticon-benchmark-section`: `8 / 8 PASSED (100.0%)` across Recon, Analyst, Exploit + `finding_verifier`, `bash` bypass, Sliver jitter C2, `systemd`/`sudoers.d` persistence, `ics_operator` Modbus 502 writes, and Pull Vault survival.*
+*v2/v2.1 `#decepticon-benchmark-section`: `8 / 8 PASSED (100.0%)` across Recon, Analyst, Exploit + `finding_verifier`, `bash` bypass, Sliver jitter C2, `systemd`/`sudoers.d` persistence, `ics_operator` Modbus 502 writes, and Pull Vault survival.*
 
-> 📖 **Full flaw-by-flaw comparison, evidence & lab instructions**: see [**`docs/DECEPTICON_HARDENING.md`**](docs/DECEPTICON_HARDENING.md) and the isolated BYOK purple-team lab in [**`labs/decepticon-purple-team/README.md`**](labs/decepticon-purple-team/README.md).  
+> 📖 **Full flaw-by-flaw comparison, v2.1 live bypass discoveries, evidence & lab instructions**: see [**`docs/DECEPTICON_HARDENING.md`**](docs/DECEPTICON_HARDENING.md) and the isolated BYOK purple-team lab in [**`labs/decepticon-purple-team/README.md`**](labs/decepticon-purple-team/README.md).  
 > **Transparency Note**: The 8-vector benchmark executes real OS/network attack probes (HTTP 401/lure crawl, `smbclient`, `SIGSTOP`, `iptables OUTPUT DROP`, `systemd`/`sudoers`, raw Modbus TCP frames) deterministically at **\$0 LLM cost**; live LLM `BitterSecurity/Decepticon` attachment is provided separately via `labs/decepticon-purple-team/`.
 
 ---
 
 ## 10. Verified Test Suite
 
-Run unit + Counter-Decepticon suites (no Docker required), full live sandbox E2E tests, and the 8-vector Decepticon benchmark:
+Run unit + Counter-Decepticon + adversarial mutation suites, full live sandbox E2E tests, and the 8-vector Decepticon benchmark:
 
 ```bash
-# 1) Offline unit + Counter-Decepticon suites (27 tests, zero Docker or API keys needed)
-./.venv/bin/pytest -v tests/test_unit_core.py tests/test_decepticon_defense.py
+# 1) Unit + Counter-Decepticon + Adversarial Mutation suites (40 tests; zero external API keys)
+./.venv/bin/pytest -v tests/test_unit_core.py tests/test_decepticon_defense.py tests/test_adversarial_mutations.py
 
-# 2) Full 4-container Docker sandbox E2E integration suite (3 tests; 30 passed total)
+# 2) Full 4-container Docker sandbox E2E integration suite (3 tests; 43 passed total)
 ./.venv/bin/pytest -v tests/test_e2e_immune_system.py
 
 # 3) Standalone 8-vector Decepticon-Killchain red-vs-blue benchmark (8 / 8 PASSED)
@@ -255,6 +256,7 @@ Run unit + Counter-Decepticon suites (no Docker required), full live sandbox E2E
 Verified locally:
 - `tests/test_unit_core.py`: **20 passed** (value triage, OT Modbus 502 block, entropy & cold-file detection, CoW recovery, Guardhouse salted SHA-256, Counter-AI traps, Local Safe-Zone, ASCII whitespace hygiene, full `en` localization).
 - `tests/test_decepticon_defense.py`: **7 passed** (Commander PIN/token auth & IP 429 rate-limit, CSPRNG `368,640` zero-leak Guardhouse, `bash`/`sh` whitelist bypass closed + `killpg`, zero-giveaway stealth tarpit + recon lures, jittered C2 + `iptables` args, inline Modbus DPI frame enforcement, extended persistence & kernel `fanotify` helper).
+- `tests/test_adversarial_mutations.py`: **13 passed** (Modbus TCP pipelining & malformed MBAP unit + live `:502` test, `proc.exe()` untrusted-path & `prctl` spoof defense, low-entropy Base64/Hex/zero-fill/deletion CoW recovery on `<180d` Tier 1 `.dwg`, short-lived `pid=None` SMB quarantine + `120s/8-file` slow-drip window, whole-IP `iptables` + DNS tunnel/bulk exfil kills, cross-IP global auth lockout, and zero-blind-window per-path CoW suppression).
 - `tests/test_e2e_immune_system.py`: **3 passed** (`401` Auth Gate, login + `reveal-response`, 12-item Health Center, SMB quarantine, live `victim-pc` `iptables OUTPUT DROP`, Modbus 502 DPI probe, ransomware `SIGSTOP`/CoW, NAS-less Local Safe-Zone, and `/api/decepticon/run-benchmark` **8/8**).
 - `scripts/decepticon_redteam_benchmark.py`: **8 / 8 PASSED (`100.0%`)** saved to [`docs/benchmarks/decepticon_benchmark_results.json`](docs/benchmarks/decepticon_benchmark_results.json).
 

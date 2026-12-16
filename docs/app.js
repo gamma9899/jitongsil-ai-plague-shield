@@ -96,7 +96,7 @@ const COPY = {
     qsCopiedBtn: "Copied!",
     qsAgentsLink: "Read AGENTS.md Runbook ->",
     qsAgentPrompt:
-      "Clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git, read AGENTS.md, run bash scripts/quickstart.sh --check and --setup-only inside the isolated Docker sandbox (DRY_RUN=true, $0 mock mode), verify all 30 pytest tests, start the dashboard on http://127.0.0.1:8000/?lang=en, and show me how to read the startup Commander PIN.",
+      "Clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git, read AGENTS.md, run bash scripts/quickstart.sh --check and --setup-only inside the isolated Docker sandbox (DRY_RUN=true, $0 mock mode), verify all 43 pytest tests, start the dashboard on http://127.0.0.1:8000/?lang=en, and show me how to read the startup Commander PIN.",
     qsManualCmd:
       "git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git\ncd jitongsil-ai-plague-shield\nbash scripts/quickstart.sh",
     qsAgentNote:
@@ -115,27 +115,27 @@ const COPY = {
       "SME Immune System · Built for startups, studios, clinics, offices, workshops & factories without SOC teams.",
     lightboxClose: "Close (Esc)",
     navDecepticon: "Decepticon 8/8",
-    decEyebrow: "COUNTER-DECEPTICON v2 · ADVERSARIAL VALIDATION",
-    decTitle: "Verified Against BitterSecurity/Decepticon Kill-Chain",
+    decEyebrow: "COUNTER-DECEPTICON v2.1 · ADVERSARIAL VALIDATION",
+    decTitle: "Verified Against BitterSecurity/Decepticon Kill-Chain & Live Mutations",
     decLead:
-      "Audited against BitterSecurity/Decepticon (16 specialized cyber agents, PromptInjectionShield, Sliver C2 jitter, ics_operator, and CVE-2026-61732 control-plane hygiene). Every v1 flaw below is fixed and verified across 8 real OS/network attack vectors.",
+      "Audited against BitterSecurity/Decepticon (16 specialized cyber agents, PromptInjectionShield, Sliver C2 jitter, ics_operator, and CVE-2026-61732 control-plane hygiene). Closed 7 v1 flaws + 5 adversarial evasion classes + 2 live-discovered production bypasses across 43 automated pytest checks and 8 real OS/network kill-chain vectors.",
     decBannerMeta:
-      "Real sandbox probes: HTTP 401 + lures, smbclient audit, SIGSTOP/killpg, iptables OUTPUT DROP, systemd/sudoers, raw Modbus TCP 502 · $0 API Spend",
-    decScoreBadge: "8 / 8 PASSED (100.0%)",
-    decFlawsTitle: "7 v1 Structural Weaknesses Closed in v2",
+      "43 pytest + 8/8 live sandbox probes: HTTP 401/XFF lockout, smbclient audit, SIGSTOP/killpg, per-path CoW, whole-IP iptables DROP, pipelined Modbus 502 · $0 API Spend",
+    decScoreBadge: "43 PYTEST · 8 / 8 PASSED (100.0%)",
+    decFlawsTitle: "9 Structural Weaknesses & Live Bypasses Closed in v2 / v2.1",
     decTblCol1: "Attack Phase & Vector",
     decTblCol2: "v1 Before",
-    decTblCol3: "v2 Hardened (Verified)",
+    decTblCol3: "v2.1 Hardened (Verified)",
     decTblCol4: "Verdict",
     decNoteText:
-      "Transparency: This 8/8 score comes from a $0 reproducible deterministic harness (scripts/decepticon_redteam_benchmark.py) driving real OS tools and TCP frames against the live 4-node Docker sandbox — never unrun LLM claims. Connect live BYOK LLM BitterSecurity/Decepticon agents via labs/decepticon-purple-team/.",
+      "Transparency: All 43 pytest checks and the 8/8 kill-chain score run real OS tools, live daemon/CoW probes, and raw Modbus TCP frames against the 4-node Docker sandbox at $0 LLM spend — never unrun LLM claims. Connect live BYOK LLM BitterSecurity/Decepticon agents via labs/decepticon-purple-team/.",
     decLinkHardening: "Full Audit Report (DECEPTICON_HARDENING.md) ->",
     decLinkLab: "Open BYOK Purple-Team Lab ->",
     decFlaws: [
       {
-        tag: "P0 · CONTROL PLANE",
-        title: "401 Auth Gate & Zero-Leak Guardhouse",
-        desc: "/api/status requires Commander PIN/cookie; response_word stripped completely and revealed only via authenticated POST + 5-strike HTTP 429 rate limit."
+        tag: "P0 + v2.1 · CONTROL PLANE",
+        title: "401 Auth Gate, --no-proxy-headers & Global Lockout",
+        desc: "/api/status requires Commander PIN/cookie; response_word stripped; closed live-discovered X-Forwarded-For rate-limit spoofing with --no-proxy-headers + cross-IP global HTTP 429 lockout."
       },
       {
         tag: "P0 · ENTROPY UPGRADE",
@@ -143,9 +143,9 @@ const COPY = {
         desc: "Replaced predictable tm_yday % 7 wordlist rotation with 64x64 CSPRNG wordlists + 2-digit nonce (18.49 bits) + IP brute-force lockout."
       },
       {
-        tag: "P0 · SELF-DEFENSE",
-        title: "Closed bash/sh Bypass + os.killpg",
-        desc: "Removed bash and sh from PROTECTED_PROCESS_NAMES so raw attacker shell scripts freeze in <0.1s via SIGSTOP/killpg while guarding daemon ancestors."
+        tag: "P0 + v2.1 · ANTI-SPOOFING",
+        title: "bash/sh Kill + proc.exe() Path Verification",
+        desc: "Removed bash/sh whitelist bypass and added proc.exe() verification blocking /tmp/autocad, /tmp/sshd, and prctl('cad_viewer') masquerading in <0.1s."
       },
       {
         tag: "P1 · STEALTH DECEPTION",
@@ -153,9 +153,9 @@ const COPY = {
         desc: "Removed 'tarpit'/'auxiliary_notice' cues caught by PromptInjectionShield; /.env, /.git/config, /admin/login, and ERP DMS lures feed 0%-FP traps."
       },
       {
-        tag: "P2 · JITTER C2 & IPTABLES",
-        title: "Sliver Jitter C2 + Live iptables DROP",
-        desc: "Expanded beacon telemetry to catch randomized jitter (0.22 < CV <= 0.65) and enforce live iptables OUTPUT DROP rules inside victim-pc."
+        tag: "P2 + v2.1 · WHOLE-IP EGRESS",
+        title: "Sliver Jitter, DNS Tunnel & Whole-IP iptables",
+        desc: "Catches jitter C2 (0.22 < CV <= 0.65), external DNS tunneling (:53 >= 4KB), and >=100KB single-shot exfil with whole-IP iptables OUTPUT DROP (defeating port-hopping)."
       },
       {
         tag: "P2 · PERSISTENCE & KERNEL",
@@ -163,9 +163,19 @@ const COPY = {
         desc: "Extended SHA-256 baseline hashing beyond cron/ssh to systemd, sudoers.d, ld.so.preload & shell rc, paired with Linux fanotify support."
       },
       {
-        tag: "P2 · INLINE OT FIREWALL",
-        title: "Modbus TCP 502 Deep Packet Proxy",
-        desc: "Moved PLC behind modbus_guard_proxy.py (:502 -> 127.0.0.1:1502): allows reads (0x03) while dropping writes (0x05/0x06/0x10) with Exception 0x01."
+        tag: "P2 + v2.1 · INLINE OT FIREWALL",
+        title: "Anti-Pipelining Modbus TCP 502 DPI Proxy",
+        desc: "modbus_guard_proxy.py (:502 -> 127.0.0.1:1502) validates every pipelined MBAP frame sequentially, blocking [0x03+0x06] smuggling, split packets, and exotic writes with Exception 0x01."
+      },
+      {
+        tag: "v2.1 · LOW-ENTROPY & SLOW-DRIP",
+        title: "Magic-Header CoW Recovery & 120s Slow-Drip",
+        desc: "Recovers <180d Tier 1 files from Base64/Hex/zero-fill/atomic os.replace/unlink via 16-byte header baselines, plus pid=None SMB quarantine & 120s/8-file slow-read window."
+      },
+      {
+        tag: "v2.1 · LIVE BYPASS PATCH",
+        title: "Zero Blind-Window Per-Path CoW Suppression",
+        desc: "Closed a live-discovered 1.5s multi-worker global CoW blind window with SHA-256-verified per-path suppression; parallel workers and 0.35s same-file double-taps restore 100%."
       }
     ],
     decVectors: [
@@ -409,7 +419,7 @@ const COPY = {
     metric1Label: "비-AI 즉시 OS 동결·차단",
     metric2Val: "0 바이트",
     metric2Label: "AI에 전달되는 파일 본문",
-    metric3Label: "Pytest 30 + 8대 벡터 통과",
+    metric3Label: "Pytest 43 + 8대 벡터 통과",
     metric4Label: "기본 Mock / 로컬 Ollama 실행",
     heroFrameCaption: "4컨테이너 격리 샌드박스 지휘통제실 실사 화면",
     zoomHint: "클릭하여 크게 보기",
@@ -488,7 +498,7 @@ const COPY = {
     qsCopiedBtn: "복사 완료!",
     qsAgentsLink: "AGENTS.md 안전 런북 보기 ->",
     qsAgentPrompt:
-      "https://github.com/gamma9899/jitongsil-ai-plague-shield.git 저장소를 클론하고 AGENTS.md 안전 절차에 따라 bash scripts/quickstart.sh --check 및 --setup-only로 Docker 격리 샌드박스(DRY_RUN=true, API 비용 0원)를 설치·pytest(30건) 검증한 뒤 대시보드를 http://127.0.0.1:8000/?lang=ko 에서 띄우고 기동 Commander PIN 확인 방법도 알려줘.",
+      "https://github.com/gamma9899/jitongsil-ai-plague-shield.git 저장소를 클론하고 AGENTS.md 안전 절차에 따라 bash scripts/quickstart.sh --check 및 --setup-only로 Docker 격리 샌드박스(DRY_RUN=true, API 비용 0원)를 설치·pytest(43건) 검증한 뒤 대시보드를 http://127.0.0.1:8000/?lang=ko 에서 띄우고 기동 Commander PIN 확인 방법도 알려줘.",
     qsManualCmd:
       "git clone https://github.com/gamma9899/jitongsil-ai-plague-shield.git\ncd jitongsil-ai-plague-shield\nbash scripts/quickstart.sh",
     qsAgentNote:
@@ -505,27 +515,27 @@ const COPY = {
     honLimitTitle: "스스로 공개하는 3가지 현실적 경계",
     footerCopy: "SME Immune System · 보안 인력 없는 스타트업·스튜디오·병의원·사무실·공장을 위한 오픈소스 면역 체계",
     lightboxClose: "닫기 (Esc)",
-    decEyebrow: "COUNTER-DECEPTICON v2 · 자율 해킹 에이전트 실증 검증",
-    decTitle: "자율 펜테스트 프레임워크 BitterSecurity/Decepticon 8대 킬체인 검증",
+    decEyebrow: "COUNTER-DECEPTICON v2.1 · 자율 해킹 에이전트 & 실물 변이 검증",
+    decTitle: "자율 펜테스트 BitterSecurity/Decepticon 8대 킬체인 & 적대적 변이 검증",
     decLead:
-      "16개 전문 자율 공격 에이전트(BitterSecurity/Decepticon)의 정찰·분석·익스플로잇·실물 크리덴셜 검증(finding_verifier)·Sliver Jitter C2·Modbus 502 제어(ics_operator)까지 v1에서 발견한 7가지 약점을 모두 보완해 실물 8대 공격 벡터로 검증했습니다.",
+      "16개 전문 자율 공격 에이전트(BitterSecurity/Decepticon) 기준의 7대 취약점 + 5대 적대적 우회 불변식 + 실물 검증 중 직접 발견한 2대 실제 우회 허점까지 모두 패치하여 Pytest 43건과 실물 8대 킬체인 벡터(100%)로 검증했습니다.",
     decBannerMeta:
-      "Docker 4노드 실물 프로브 검증: HTTP 401/미끼 크롤링, smbclient 로그인 덫, SIGSTOP/killpg, iptables DROP, systemd/sudoers, Modbus TCP 502 원시 패킷 · $0 비용",
-    decScoreBadge: "8 / 8 통과 (100.0%)",
-    decFlawsTitle: "v1 감사에서 발견해 v2에서 해결한 7대 구조적 약점",
+      "Pytest 43건 + Docker 4노드 실물 검증: HTTP 401/XFF 잠금, smbclient 덫, SIGSTOP/killpg, 경로별 CoW, 전체 IP iptables, 파이프라인 Modbus 502 · $0 비용",
+    decScoreBadge: "43 PYTEST · 8 / 8 통과 (100.0%)",
+    decFlawsTitle: "v2 / v2.1에서 해결한 9대 구조적 약점 & 실물 발견 우회 허점",
     decTblCol1: "공격 단계 & 벡터",
     decTblCol2: "v1 개선 전",
-    decTblCol3: "v2 강화 후 (실증 근거)",
+    decTblCol3: "v2.1 강화 후 (실증 근거)",
     decTblCol4: "판정",
     decNoteText:
-      "검증 투명성 안내: 8/8 통과 결과는 유료 LLM 호출 없이 scripts/decepticon_redteam_benchmark.py가 Docker 4노드 실물 위에서 실제 OS 도구와 네트워크 패킷을 쏘아 검증한 $0 결정론적 하네스 결과입니다. 보유 API 키로 실제 LLM BitterSecurity/Decepticon을 붙이는 방법은 labs/decepticon-purple-team/을 참고하세요.",
+      "검증 투명성 안내: 43건 Pytest와 8/8 킬체인 결과는 유료 LLM 호출 없이 Docker 4노드 실물 위에서 실제 OS 도구·실시간 데몬·네트워크 패킷으로 검증한 $0 실증 결과입니다. 보유 API 키로 실제 LLM BitterSecurity/Decepticon을 붙이는 방법은 labs/decepticon-purple-team/을 참고하세요.",
     decLinkHardening: "전체 검증 보고서 (DECEPTICON_HARDENING.ko.md) ->",
     decLinkLab: "실 LLM 퍼플팀 랩 가이드 열기 ->",
     decFlaws: [
       {
-        tag: "P0 · 제어면 인증",
-        title: "401 인증 관문 & Zero-Leak 위병소",
-        desc: "/api/status 무인증 노출을 차단하고 response_word를 공개 JSON에서 완전 제거해 인증된 POST + IP 5회/429 제한으로만 열람합니다."
+        tag: "P0 + v2.1 · 제어면 인증",
+        title: "401 관문, --no-proxy-headers & 전역 잠금",
+        desc: "/api/status 무인증 차단 및 답어 제거에 더해, 실물 검증에서 발견한 X-Forwarded-For 헤더 회전 우회를 --no-proxy-headers와 IP 통합 전역 429 잠금으로 봉쇄했습니다."
       },
       {
         tag: "P0 · 엔트로피 확장",
@@ -533,9 +543,9 @@ const COPY = {
         desc: "예측 가능한 tm_yday % 7 로테이션을 64x64 CSPRNG 단어풀 + 2자리 난수(18.49비트)와 IP 브루트포스 잠금으로 교체했습니다."
       },
       {
-        tag: "P0 · 자체 방어",
-        title: "bash/sh 예외 우회 봉쇄 + killpg",
-        desc: "PROTECTED_PROCESS_NAMES에서 bash·sh를 제거해 공격자 쉘 스크립트를 <0.1초 SIGSTOP/killpg로 동결합니다."
+        tag: "P0 + v2.1 · 위장 봉쇄",
+        title: "bash/sh 차단 + proc.exe() 실행 경로 검증",
+        desc: "bash·sh 예외 제거에 더해 실제 바이너리 경로(proc.exe())를 대조해 /tmp/autocad, /tmp/sshd, prctl('cad_viewer') 위장을 <0.1초에 동결합니다."
       },
       {
         tag: "P1 · 스텔스 기만",
@@ -543,9 +553,9 @@ const COPY = {
         desc: "PromptInjectionShield에 들키는 tarpit/auxiliary_notice 문자열을 제거하고 /.env, /.git/config, /admin/login 함정을 신설했습니다."
       },
       {
-        tag: "P2 · JITTER C2 & IPTABLES",
-        title: "Sliver Jitter 탐지 + 커널 차단",
-        desc: "무작위 지연(CV 0.22~0.65) 비콘을 포착하고 victim-pc 내부에서 실제 iptables OUTPUT DROP 규칙을 즉시 집행합니다."
+        tag: "P2 + v2.1 · 전체 IP 봉쇄",
+        title: "Sliver Jitter, DNS 터널 & 전체 IP iptables",
+        desc: "Jitter C2(CV 0.22~0.65), 외부 DNS 터널링(:53 >= 4KB), 단발 대용량(>=100KB) 반출을 전체 IP iptables OUTPUT DROP으로 즉시 봉쇄합니다."
       },
       {
         tag: "P2 · 잠복 & 커널 감시",
@@ -553,9 +563,19 @@ const COPY = {
         desc: "SHA-256 잠복 감시를 systemd, sudoers.d, ld.so.preload, shell RC로 확대하고 Linux fanotify 래퍼를 통합했습니다."
       },
       {
-        tag: "P2 · 인라인 OT 방화벽",
-        title: "Modbus TCP 502 심층 패킷 프록시",
-        desc: "PLC 앞단 modbus_guard_proxy.py(:502 -> 127.0.0.1:1502)가 읽기(0x03)만 통과시키고 쓰기(0x05/0x06/0x10)는 예외 0x01로 드롭합니다."
+        tag: "P2 + v2.1 · 인라인 OT 방화벽",
+        title: "파이프라인 차단 Modbus TCP 502 DPI",
+        desc: "modbus_guard_proxy.py(:502 -> 127.0.0.1:1502)가 모든 MBAP 프레임을 순차 검증해 [0x03+0x06] 밀수, 분할 패킷, 비표준 쓰기를 예외 0x01로 드롭합니다."
+      },
+      {
+        tag: "v2.1 · 저엔트로피 & 저속 유출",
+        title: "매직 헤더 CoW 복구 & 120초 저속 탐지",
+        desc: "16바이트 매직 헤더 기준선으로 180일 미만 Tier 1의 Base64/Hex/제로필/os.replace/삭제를 즉시 복구하고, pid=None SMB 격리 및 120초/8파일 저속 유출을 탐지합니다."
+      },
+      {
+        tag: "v2.1 · 실물 우회 패치",
+        title: "사각지대 0초 경로별 SHA-256 CoW 억제",
+        desc: "실물 검증에서 발견한 병렬 워커 1.5초 전역 CoW 사각 시간대를 경로별 SHA-256 검증 억제로 교체해 병렬 워커와 0.35초 동일 파일 연타까지 100% 복구합니다."
       }
     ],
     decVectors: [

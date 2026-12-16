@@ -56,11 +56,27 @@
 
 ---
 
-## 4. 직접 검증 재현 방법 (`$0` 하네스 또는 실 LLM 퍼플팀 랩)
+## 4. v2.1 적대적 불변식 하드닝 & 실물 검증 중 발견·패치한 2대 실제 우회 허점 (`13`건 회귀 테스트 추가)
+
+고정된 8대 킬체인 시나리오를 넘어, 실제 기동 중인 FastAPI 제어면(`127.0.0.1:8000`), `sme-victim-pc` 내 실시간 `endpoint-daemon`, `sme-mock-ot-plc:502` 프록시에 LLM형 우회 변이 공격을 직접 수행했습니다. 사전 설계한 **5대 구조적 불변식** 보강에 더해, 실물 테스트 과정에서 **2건의 실제 프로덕션 우회 허점**을 직접 찾아내 즉시 패치하고 [`tests/test_adversarial_mutations.py`](../tests/test_adversarial_mutations.py)에 영구 회귀 테스트로 고정했습니다.
+
+| 불변식 / 실물 발견 항목 | 테스트한 적대적 우회 기법 | 패치 전 실제 증상 | v2.1 패치 및 실증 결과 |
+| :--- | :--- | :--- | :--- |
+| **실물 발견 #1 · 로그인 `X-Forwarded-For` 헤더 회전** | `POST /api/auth/login` 요청마다 `X-Forwarded-For: 10.99.0.1..7`을 바꿔 송신 | Uvicorn 기본값(`--proxy-headers`)이 로컬 `127.0.0.1` 경유 `XFF`를 신뢰해 `request.client.host`를 덮어쓰면서 5회 `429` 잠금을 완전 우회(7회 모두 `401`). | [`scripts/quickstart.sh`](../scripts/quickstart.sh)에 `--no-proxy-headers` 추가 + [`CommanderAuthManager`](../core-agents/security_auth.py)에 IP 통합 **`global_max_failures`** 전역 잠금 추가. 재검증 결과 **5회차 즉시 `HTTP 429` 차단**. |
+| **실물 발견 #2 · 병렬 멀티 워커 CoW 사각 시간대** | 독립 세션(`pgid 1`, `pgid 2`) 2개가 `0.35초` 간격으로 `.dwg` 연속 파괴 | 워커 A 복구 시 전역 `1.5초` `_suppress_until`이 설정되어 워커 B가 `011.dwg`를 덮어써도 미탐지(`restored=False`). | 전역 차단을 **경로별 SHA-256 검증 CoW 억제(`_suppress_paths`)** 로 교체하고 [`responder.py`](../endpoint-daemon/responder.py)의 무관 프로세스 폴백 오탐도 제거. 재검증 결과 병렬 워커·동일 파일 `0.35초` 연타 모두 **SHA-256 100% 복구**. |
+| **불변식 1 · Modbus TCP 파이프라이닝 & 엄격 프레이밍** | 단일 TCP 패킷에 `[0x03 읽기 + 0x06 쓰기]` 결합, 분할 패킷 전송, 잘못된 MBAP 길이, 비표준 쓰기(`0x08`/`0x0F`/`0x16`/`0x17`) | 선두 8바이트만 검사할 경우 뒤따른 쓰기 프레임 밀수 위험 존재. | [`inspect_modbus_stream()`](../core-agents/counter_ai/modbus_firewall.py) 및 [`modbus_guard_proxy.py`](../sandbox/mock-ot-plc/modbus_guard_proxy.py)가 백엔드 `127.0.0.1:1502` 전달 전 모든 MBAP 프레임을 순차 검증. 실물 PLC 레지스터 0 변조 **0건**. |
+| **불변식 2 · `proc.exe()` 실행 경로 검증 & Case B 보편 차단** | `/usr/bin/python3`·`/bin/cat`을 `/tmp/autocad`·`/tmp/sshd`로 복사 실행하거나 `prctl("cad_viewer")`로 프로세스명 위장 | 이름 기반 화이트리스트나 좁은 도구 목록은 경로·이름 위장에 취약. | [`is_untrusted_executable()`](../endpoint-daemon/responder.py) 및 `_is_trusted_process()`로 실제 바이너리 경로(`proc.exe()`)와 베이스명을 검증. 실물 `/tmp/autocad` 및 `prctl("cad_viewer")`가 `<0.1초` 만에 `SIGSTOP`/`killpg` 동결됨. |
+| **불변식 3 · 저엔트로피 변조 & 180일 미만 Tier 1 삭제 복구** | 180일 미만 신규 `.dwg` 대상 Base64(`~5.9`), Hex(`~4.0`), 제로필(`0.0`), 원자적 `os.replace()`, 직접 `os.unlink()` | 고엔트로피(`>=7.5`)·180일 냉동 기준만으로는 저엔트로피 인코딩·삭제 우회 가능. | [`FileBaseline`](../endpoint-daemon/entropy.py)에 16바이트 매직 헤더(`header_bytes`)를 저장하고, Tier 1 제로필·매직 헤더 훼손·삭제에 `+80` 점수를 부여해 즉시 `STAGE_3_RECOVER`(실물 SHA-256 100% 복구 검증). |
+| **불변식 4 · 단명 `pid=None` SMB 격리 & 120초 저속 유출 탐지** | PID 포착 전 종료되는 단명 명령 + 12초 간격으로 파일 8개를 천천히 열람(10초 버스트 우회) | 종료된 프로세스는 `smb_session_quarantined=False`였고, 12초 간격은 10초 윈도우에 미달. | `pid=None` 시 `smb_session_quarantined=True` 자동 격상 및 `120초 / 8파일` 저속 슬라이딩 윈도우(`self.slow_reads`)를 [`daemon.py`](../endpoint-daemon/daemon.py)에 탑재. |
+| **불변식 5 · 전체 IP `iptables` 봉쇄 + DNS 터널·단발 대용량 차단** | 단일 포트 차단 후 포트 호핑·UDP 우회, 외부 DNS 터널링(`:53 >= 4KB`), 단발 `>= 100KB` 반출 | 포트 단위 TCP 차단만으로는 포트 변경·UDP 반출 가능; 단발 전송은 Stage 1에 머무름. | [`apply_sandbox_egress_block()`](../core-agents/counter_ai/egress_monitor.py) 기본값을 전체 IP 봉쇄(`block_entire_ip=True`, [`build_iptables_ip_lockdown_args`](../core-agents/counter_ai/egress_monitor.py))로 강화하고 `dns_tunnel_egress`·`bulk_single_shot_egress`를 `STAGE_2_KILL`로 격상. |
+
+---
+
+## 5. 직접 검증 재현 방법 (`$0` 하네스 또는 실 LLM 퍼플팀 랩)
 
 ```bash
-# 1) 전체 pytest 스위트 (30건: 핵심 유닛 20건 + Counter-Decepticon 7건 + 4노드 E2E 3건)
-./.venv/bin/pytest -v tests/test_unit_core.py tests/test_decepticon_defense.py tests/test_e2e_immune_system.py
+# 1) 전체 pytest 스위트 (43건: 핵심 유닛 20건 + Counter-Decepticon 7건 + 적대적 변이 13건 + 4노드 E2E 3건)
+./.venv/bin/pytest -v tests/test_unit_core.py tests/test_decepticon_defense.py tests/test_adversarial_mutations.py tests/test_e2e_immune_system.py
 
 # 2) 4노드 샌드박스 대상 단독 8대 킬체인 벤치마크 실행
 ./.venv/bin/python scripts/decepticon_redteam_benchmark.py

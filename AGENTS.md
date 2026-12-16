@@ -30,20 +30,20 @@ This safely:
 > **Language preference**: If the user asked in Korean or prefers Korean UI by default, set `UI_LANG=ko` in `.env` (or pass `?lang=ko` in the URL). The UI also supports instant live `[EN | 한국어]` switching at runtime.
 
 ### Step 3 — Verify Installation With Automated Tests
-Run the offline-safe unit & Counter-Decepticon test suites first (zero Docker/API side effects):
+Run the unit, Counter-Decepticon, and adversarial mutation test suites first (zero external API keys needed):
 ```bash
-./.venv/bin/pytest -q tests/test_unit_core.py tests/test_decepticon_defense.py
+./.venv/bin/pytest -q tests/test_unit_core.py tests/test_decepticon_defense.py tests/test_adversarial_mutations.py
 ```
-Expect **27 passed**.  
-*(Optional full E2E verification across the 4 live containers: `./.venv/bin/pytest -q tests/test_e2e_immune_system.py` -> expect **3 passed** (total **30 passed**). To run the 8-vector live Decepticon benchmark harness: `./.venv/bin/python scripts/decepticon_redteam_benchmark.py` -> expect **8 / 8 PASSED**.)*
+Expect **40 passed** (or `39 passed, 1 skipped` if the Docker sandbox is stopped).  
+*(Full E2E verification across the 4 live containers: `./.venv/bin/pytest -q tests/test_e2e_immune_system.py` -> expect **3 passed**, total **43 passed**. To run the 8-vector live Decepticon benchmark harness: `./.venv/bin/python scripts/decepticon_redteam_benchmark.py` -> expect **8 / 8 PASSED**.)*
 
 ### Step 4 — Start the Web Dashboard Cleanly
-Launch the FastAPI + React dashboard server in the background (or detached session so your turn does not block):
+Launch the FastAPI + React dashboard server in the background (or detached session so your turn does not block), passing `--no-proxy-headers` so `X-Forwarded-For` cannot spoof `request.client.host`:
 ```bash
 PYTHONPATH="$PWD:$PWD/core-agents:$PWD/endpoint-daemon" \
 LLM_MOCK_MODE=true \
 AUTO_BOOTSTRAP_ON_START=true \
-./.venv/bin/uvicorn api:app --app-dir core-agents --host 127.0.0.1 --port 8000
+./.venv/bin/uvicorn api:app --app-dir core-agents --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 Wait briefly until `Uvicorn running on http://127.0.0.1:8000` appears, and confirm `GET http://127.0.0.1:8000/api/auth/session` returns HTTP `200` (while unauthenticated `GET http://127.0.0.1:8000/api/status` intentionally returns HTTP `401`). Read the startup 6-digit `Commander PIN` printed in `[commander-auth] Auth enforced | Commander PIN=...` (also saved `chmod 0600` at `.runtime/commander_credentials.json`).
 

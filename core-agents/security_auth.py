@@ -39,11 +39,13 @@ class CommanderAuthManager:
         max_failures: int = 5,
         failure_window_seconds: int = 300,
         lockout_seconds: int = 300,
+        global_max_failures: int = 10,
     ) -> None:
         self._lock = threading.Lock()
         self.credentials_file = credentials_file
         self.session_ttl_seconds = max(60, int(session_ttl_seconds))
         self.max_failures = max(1, int(max_failures))
+        self.global_max_failures = max(self.max_failures, int(global_max_failures))
         self.failure_window_seconds = max(10, int(failure_window_seconds))
         self.lockout_seconds = max(10, int(lockout_seconds))
 
@@ -56,7 +58,9 @@ class CommanderAuthManager:
         self._api_token = env_token if env_token else secrets.token_urlsafe(32)
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._failures: Dict[str, Deque[float]] = {}
+        self._global_failures: Deque[float] = deque()
         self._locked_until: Dict[str, float] = {}
+        self._global_locked_until: float = 0.0
         self._audit_log: List[Dict[str, Any]] = []
 
         self._persist_credentials_file()
@@ -113,7 +117,7 @@ class CommanderAuthManager:
     def is_rate_limited(self, client_ip: str) -> Tuple[bool, int]:
         now = time.time()
         with self._lock:
-            until = self._locked_until.get(client_ip, 0.0)
+            until = max(self._locked_until.get(client_ip, 0.0), self._global_locked_until)
             if until > now:
                 return True, max(1, int(until - now))
             return False, 0
@@ -128,7 +132,7 @@ class CommanderAuthManager:
         """Verify PIN or static API token and issue a fresh session token."""
         now = time.time()
         with self._lock:
-            until = self._locked_until.get(client_ip, 0.0)
+            until = max(self._locked_until.get(client_ip, 0.0), self._global_locked_until)
             if until > now:
                 remaining = max(1, int(until - now))
                 self._record_audit(
@@ -154,6 +158,28 @@ class CommanderAuthManager:
                 q.append(now)
                 while q and (now - q[0]) > self.failure_window_seconds:
                     q.popleft()
+
+                self._global_failures.append(now)
+                while (
+                    self._global_failures
+                    and (now - self._global_failures[0]) > self.failure_window_seconds
+                ):
+                    self._global_failures.popleft()
+
+                if len(self._global_failures) >= self.global_max_failures:
+                    self._global_locked_until = now + self.lockout_seconds
+                    self._global_failures.clear()
+                    self._record_audit(
+                        "login_global_rate_limit_triggered",
+                        client_ip,
+                        f"{self.global_max_failures} failed login attempts across sources; global lockout active",
+                        False,
+                    )
+                    raise HTTPException(
+                        status_code=429,
+                        detail=f"Too many failed commander login attempts across sources. Retry in {self.lockout_seconds}s.",
+                    )
+
                 if len(q) >= self.max_failures:
                     self._locked_until[client_ip] = now + self.lockout_seconds
                     q.clear()
@@ -172,6 +198,8 @@ class CommanderAuthManager:
 
             self._failures.pop(client_ip, None)
             self._locked_until.pop(client_ip, None)
+            self._global_failures.clear()
+            self._global_locked_until = 0.0
             session_token = secrets.token_urlsafe(32)
             self._sessions[session_token] = {
                 "client_ip": client_ip,

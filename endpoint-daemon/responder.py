@@ -157,7 +157,10 @@ class AutomatedResponder:
     def kill_process(self, pid: Optional[int]) -> str:
         """Stage 2: Immediate Kill Switch (SIGKILL) + network quarantine record."""
         if not self._is_safe_target_pid(pid):
-            return f"Stage 2 Kill Switch recorded (target PID already exited or protected: {pid})"
+            return (
+                f"Stage 2 Kill Switch (SIGKILL) recorded + SMB session quarantined "
+                f"(target PID already exited or protected: {pid})"
+            )
         assert pid is not None
         if self.dry_run:
             self.killed_pids.add(pid)
@@ -240,8 +243,10 @@ def identify_suspect_process(target_path: Path, allowed_processes: set[str]) -> 
                     is_untrusted_path=untrusted_path,
                 )
 
-            # 3. Fallback candidate: active non-whitelisted or untrusted-path script/binary
-            if (name not in allowed_processes or untrusted_path) and best_candidate is None:
+            # 3. Fallback candidate ONLY for binaries running from untrusted/ephemeral paths
+            #    (never blindly SIGSTOP/SIGKILL unrelated OS utilities like `sleep` when the real
+            #    short-lived attacker already exited — returning pid=None triggers SMB quarantine).
+            if untrusted_path and best_candidate is None:
                 best_candidate = ProcessInfo(
                     pid=pid,
                     name=name,

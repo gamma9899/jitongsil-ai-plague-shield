@@ -118,7 +118,39 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         self.handled_pids: set[int] = set()
         self.emitted_events: List[AnomalyEvent] = []
         self._suppress_until: float = 0.0
+        self._suppress_paths: Dict[str, float] = {}
         self._ignore_open_until: Dict[str, float] = {}
+
+    def _is_path_suppressed(
+        self,
+        target_path: Path,
+        now: float,
+        *,
+        deleted: bool = False,
+        for_write: bool = True,
+    ) -> bool:
+        """Suppress ONLY our own CoW recovery echo on restored paths, never other files or new tampering."""
+        resolved_key = str(target_path.resolve())
+        deadline = self._suppress_paths.get(resolved_key, 0.0)
+        if now >= deadline:
+            if deadline:
+                self._suppress_paths.pop(resolved_key, None)
+            return False
+        if not for_write:
+            return True
+        if deleted or not target_path.is_file():
+            return False
+        baseline = self.cow_manager.lookup_baseline(target_path)
+        if baseline and baseline.sha256:
+            try:
+                import hashlib
+
+                cur_digest = hashlib.sha256(target_path.read_bytes()).hexdigest()
+                if cur_digest != baseline.sha256:
+                    return False
+            except OSError:
+                return False
+        return True
 
     @staticmethod
     def _is_trusted_process(proc_info, allowed_procs: set[str]) -> bool:
@@ -179,7 +211,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
     def _evaluate_read_open(self, target_path: Path) -> None:
         """Detect silent AI spy recon (Read-Honeytoken access or rapid mass reads)."""
         now = time.time()
-        if now < self._suppress_until:
+        if self._is_path_suppressed(target_path, now, for_write=False):
             return
 
         resolved_key = str(target_path.resolve())
@@ -351,8 +383,8 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         canary_renamed: bool = False,
     ) -> None:
         now = time.time()
-        # Ignore our own CoW recovery writes while restoring damaged files
-        if now < self._suppress_until:
+        # Ignore ONLY our own CoW recovery write echo for the exact restored path
+        if self._is_path_suppressed(target_path, now, deleted=deleted, for_write=True):
             return
 
         canary_hit = canary_renamed or self.cow_manager.is_canary(target_path)
@@ -391,7 +423,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
                 canary_high_confidence = True
                 risk_score += 90
             else:
-                risk_score += 55
+                risk_score += 65
 
         # Signal 1: Cold File tamper (>= 180 days untouched)
         cold_age: Optional[int] = None
@@ -402,6 +434,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
 
         # Structural destructive tamper (Base64/Hex/XOR, zero-fill/truncation, magic-header mutation, Tier 1 deletion)
         structural_tamper = False
+        high_conf_destruction = False
         safe_canary_touch = (
             canary_hit and not canary_high_confidence and entropy < HIGH_ENTROPY_THRESHOLD
         )
@@ -428,6 +461,11 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
                 or binary_magic_destroyed
             ):
                 structural_tamper = True
+            if (
+                sensitivity == MonitoringSensitivity.MAXIMUM
+                and (tier1_deleted or zero_or_collapse or binary_magic_destroyed)
+            ):
+                high_conf_destruction = True
 
         # Signal 3: Velocity + Shannon Entropy / Structural Tamper Spike
         window = self.recent_writes.setdefault(folder_key, deque())
@@ -441,7 +479,7 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
         )
         if entropy >= HIGH_ENTROPY_THRESHOLD or structural_tamper or bulk_low_entropy_write:
             signals.append(AnomalySignalType.VELOCITY_ENTROPY_SPIKE)
-            if tier1_deleted:
+            if high_conf_destruction:
                 risk_score += 80
             elif structural_tamper:
                 risk_score += 60 if sensitivity == MonitoringSensitivity.MAXIMUM else 40
@@ -483,8 +521,17 @@ class AnomalyDetectorHandler(FileSystemEventHandler):
             else:
                 kill_note = self.responder.kill_process(proc_info.pid)
 
-            self._suppress_until = time.time() + 1.5
+            suppress_deadline = time.time() + 1.5
+            for ap in affected_paths:
+                self._suppress_paths[str(ap.resolve())] = suppress_deadline
+                if ap.name.endswith(".sim_locked"):
+                    orig_candidate = ap.with_name(ap.name[: -len(".sim_locked")])
+                    self._suppress_paths[str(orig_candidate.resolve())] = suppress_deadline
             recovered = self.responder.recover_files(affected_paths)
+            for rec in recovered:
+                clean_rec = rec.removeprefix("[DRY-RUN] ").strip()
+                if clean_rec:
+                    self._suppress_paths[str(Path(clean_rec).resolve())] = suppress_deadline
             stage = ResponseStage.STAGE_3_RECOVER if recovered else ResponseStage.STAGE_2_KILL
             action_desc = f"{kill_note}; CoW local recovery restored {len(recovered)} file(s)"
             event = AnomalyEvent(

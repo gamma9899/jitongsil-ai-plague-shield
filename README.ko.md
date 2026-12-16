@@ -4,12 +4,12 @@
 
 > **한 줄 요약**: 전담 보안팀을 두기 어려운 **초기 스타트업, 디자인·영상 스튜디오, 세무·법무사무소, 병·의원, 제조 공장, 1인 작업실**을 위해 설계되었습니다. **정상 업무는 100% 방해 없이 굴러가면서도**, [`BitterSecurity/Decepticon`](https://github.com/BitterSecurity/Decepticon)급 자율 침투 AI 에이전트와 랜섬웨어는 **지휘관 제어면 관문 · CSPRNG 위병소 암구호(`368,640` 조합, Zero-Leak) · 스텔스 미끼/타르핏 · 0.1초 비-AI 동결(`SIGSTOP`/`killpg`) + `iptables` 차단 · 인라인 Modbus 502 DPI · 불변 Pull 벙커**로 즉각 격멸합니다.
 
-[![CI](https://img.shields.io/badge/CI-30%20pytest%20%2B%20vite-emerald)](#10-테스트-및-검증)
+[![CI](https://img.shields.io/badge/CI-43%20pytest%20%2B%20vite-emerald)](#10-테스트-및-검증)
 [![Decepticon Killchain](https://img.shields.io/badge/Decepticon%208--Vector-8%2F8%20PASS-059669)](#9-counter-decepticon-v2-심층-강화-vs-bittersecuritydecepticon)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](#)
 
-*(English Summary: Built for startups, studios, clinics, offices, workshops, and factories without SOC teams. Hardened in v2 against `BitterSecurity/Decepticon` with a Commander Auth Gate, 368,640-combo Zero-Leak Guardhouse, Stealth Deception/Honey-Creds, Inline Modbus 502 DPI Firewall, Jitter C2 `iptables OUTPUT DROP`, 12-item Health Center, and an 8/8 Decepticon Kill-Chain Verification Harness.)*
+*(English Summary: Built for startups, studios, clinics, offices, workshops, and factories without SOC teams. Hardened in v2/v2.1 against `BitterSecurity/Decepticon` with a Commander Auth Gate (`--no-proxy-headers` + cross-IP global lockout), 368,640-combo Zero-Leak Guardhouse, Stealth Deception/Honey-Creds, Inline Modbus 502 Anti-Pipelining DPI Firewall, Whole-IP Jitter/DNS-Tunnel `iptables OUTPUT DROP`, Per-Path SHA-256 CoW Recovery, 43 automated pytest checks, and an 8/8 Decepticon Kill-Chain Verification Harness.)*
 
 ---
 
@@ -22,8 +22,8 @@
 6. [NAS 없는 사무실 대안 (로컬 불변 보안구역) & 저장소 구매·설치 가이드](#6-nas-없는-사무실-대안-로컬-불변-보안구역--저장소-구매설치-가이드)
 7. [군대식 9중 방첩 체계 & 4대 통합 모듈](#7-군대식-9중-방첩-체계--4대-통합-모듈)
 8. [AI 비용 0원/최소화 운영 규칙 (`llm_factory.py`)](#8-ai-비용-걱정-없이-쓰기-core-agentsllm_factorypy)
-9. [Counter-Decepticon v2 심층 강화 (vs. BitterSecurity/Decepticon)](#9-counter-decepticon-v2-심층-강화-vs-bittersecuritydecepticon)
-10. [테스트 및 검증 (30 Pytest + 8대 킬체인 벡터)](#10-테스트-및-검증)
+9. [Counter-Decepticon v2 / v2.1 심층 강화 (vs. BitterSecurity/Decepticon)](#9-counter-decepticon-v2-심층-강화-vs-bittersecuritydecepticon)
+10. [테스트 및 검증 (43 Pytest + 8대 킬체인 벡터)](#10-테스트-및-검증)
 11. [최상위 자율 AI 에이전트 대비 솔직한 자가 진단 (Honest Red-Team Assessment)](#11-최상위-자율-ai-에이전트-대비-솔직한-자가-진단-honest-red-team-assessment)
 
 ---
@@ -219,14 +219,15 @@ flowchart LR
 - **P0 · `bash`/`sh` 예외 목록 우회 봉쇄**: `PROTECTED_PROCESS_NAMES`에서 `"bash"`·`"sh"`를 제거해 공격자 쉘 스크립트도 `<0.1초` `SIGSTOP` + `os.killpg` 동결 대상이 됩니다.
 - **P1 · 무단서 스텔스 기만 방어**: LLM `PromptInjectionShield`가 즉시 간파하는 `"tarpit"`/`"auxiliary_notice"` 단서를 0개로 제거하고 `/.env`, `/.git/config`, `/admin/login`, DMS 페이지네이션 ERP 함정(`ReconTrapDetector`)을 구축했습니다.
 - **P2 · 인라인 OT Modbus 502 DPI 프록시 + 실제 `iptables` + 확장 잠복 감시**: [`modbus_guard_proxy.py`](sandbox/mock-ot-plc/modbus_guard_proxy.py)를 PLC 앞단(`0.0.0.0:502` -> `127.0.0.1:1502`)에 인라인 배치해 읽기(`0x03`)만 허용하고 쓰기(`0x05`/`0x06`/`0x10`)는 Modbus 예외 `0x01`로 드롭하며, Sliver C2 Jitter(`0.22 < CV <= 0.65`) 탐지 시 `sme-victim-pc` 커널 `iptables OUTPUT DROP`을 실제 집행하고 `systemd`/`ld.so.preload`/`sudoers.d`/shell RC 잠복 감시 및 Linux `fanotify` 래퍼를 결합했습니다.
+- **v2.1 · 5대 적대적 불변식 하드닝 & 실물 검증 중 발견한 2대 실제 우회 패치**: Modbus TCP 파이프라이닝(`inspect_modbus_stream()`), `proc.exe()` 경로·이름 위장(`/tmp/autocad`, `prctl("cad_viewer")`), 180일 미만 Tier 1 파일의 저엔트로피 Base64/Hex/제로필/원자적 `os.replace`/삭제 CoW 복구, 단명 `pid=None` SMB 격리 + `120초/8파일` 저속 유출 탐지, 전체 IP `iptables` 봉쇄 및 DNS 터널링(`:53 >= 4KB`)·단발 대용량(`>= 100KB`) 즉시 차단을 추가했습니다. 또한 실물 샌드박스 적응형 검증에서 직접 찾아낸 **2건의 실제 프로덕션 우회 허점**(Uvicorn 기본 `X-Forwarded-For` 헤더 회전 잠금 우회 -> `--no-proxy-headers` + 전역 `global_max_failures` 잠금, 병렬 멀티 워커 `1.5초` 전역 CoW 사각 시간대 -> 경로별 SHA-256 검증 `_suppress_paths`)을 즉시 패치했습니다.
 
 ![지휘관 제어면 인증 관문 화면](docs/images/08-commander-auth-gate.png)
 *P0 지휘관 인증 관문: 기동 PIN 및 `HttpOnly; SameSite=Strict` 쿠키로 제어면 API와 위병소 열람을 격리합니다.*
 
 ![Counter-Decepticon 8대 킬체인 검증 화면](docs/images/09-decepticon-defense-benchmark.png)
-*v2 `#decepticon-benchmark-section`: Recon·Analyst·Exploit+Verifier·`bash` 우회·Sliver Jitter C2·`systemd`/`sudoers.d`·Modbus 502·Pull 금고까지 **`8 / 8 PASSED (100.0%)`** 검증 결과.*
+*v2/v2.1 `#decepticon-benchmark-section`: Recon·Analyst·Exploit+Verifier·`bash` 우회·Sliver Jitter C2·`systemd`/`sudoers.d`·Modbus 502·Pull 금고까지 **`8 / 8 PASSED (100.0%)`** 검증 결과.*
 
-> 📖 **7개 취약점 상세 비교, 증거 & 퍼플팀 랩 실행 안내**: [**`docs/DECEPTICON_HARDENING.ko.md`**](docs/DECEPTICON_HARDENING.ko.md) 및 격리 BYOK 퍼플팀 랩 [**`labs/decepticon-purple-team/README.ko.md`**](labs/decepticon-purple-team/README.ko.md)  
+> 📖 **7개 취약점 상세 비교, v2.1 실물 우회 발견·패치 내역, 증거 & 퍼플팀 랩 실행 안내**: [**`docs/DECEPTICON_HARDENING.ko.md`**](docs/DECEPTICON_HARDENING.ko.md) 및 격리 BYOK 퍼플팀 랩 [**`labs/decepticon-purple-team/README.ko.md`**](labs/decepticon-purple-team/README.ko.md)  
 > **투명성 안내**: 위 8대 검증 하네스는 유료 외부 LLM 호출 없이 실제 OS/네트워크 프로브(`HTTP 401`/미끼 크롤링, `smbclient`, `SIGSTOP`, `iptables OUTPUT DROP`, `systemd`/`sudoers`, Modbus TCP 원시 패킷)로 재현·검증한 **\$0 결정론적 결과**입니다. 보유 API 키로 실제 `BitterSecurity/Decepticon` 에이전트를 붙이는 방법은 `labs/decepticon-purple-team/`에서 별도 제공합니다.
 
 ---
@@ -234,10 +235,10 @@ flowchart LR
 ## 10. 테스트 및 검증
 
 ```bash
-# 1) 오프라인 단위 + Counter-Decepticon 테스트 (27건, Docker/유료 API 없이 즉시 실행)
-./.venv/bin/pytest -v tests/test_unit_core.py tests/test_decepticon_defense.py
+# 1) 단위 + Counter-Decepticon + 적대적 변이 회귀 테스트 (40건, 유료 API 키 불필요)
+./.venv/bin/pytest -v tests/test_unit_core.py tests/test_decepticon_defense.py tests/test_adversarial_mutations.py
 
-# 2) Docker 4노드 격리 샌드박스 전체 통합 E2E 테스트 (3건; 총 30건 통과)
+# 2) Docker 4노드 격리 샌드박스 전체 통합 E2E 테스트 (3건; 총 43건 통과)
 ./.venv/bin/pytest -v tests/test_e2e_immune_system.py
 
 # 3) 단독 8대 Decepticon 킬체인 실증 벤치마크 (8 / 8 PASSED)
@@ -247,6 +248,7 @@ flowchart LR
 검증 내역:
 - `tests/test_unit_core.py`: **20 passed** (가치 판별, Modbus 502 가드레일, 엔트로피·냉동파일 탐지, CoW 복구, 위병소 솔트 SHA-256, 대 AI 함정, 로컬 불변 보안구역, ASCII 공백 위생, 영문 i18n 검증).
 - `tests/test_decepticon_defense.py`: **7 passed** (지휘관 PIN/토큰 인증 · IP 429 제한, CSPRNG `368,640` 조합 Zero-Leak 위병소, `bash`/`sh` 예외 제거 및 `killpg`, 무단서 스텔스 타르핏 · 정찰 함정, Jitter C2 · `iptables` 인자, 인라인 Modbus DPI 프레임 차단, 확장 잠복 & 커널 `fanotify` 헬퍼).
+- `tests/test_adversarial_mutations.py`: **13 passed** (Modbus TCP 파이프라이닝·비정상 MBAP 단위 + 실물 `:502` 검증, `proc.exe()` 비신뢰 경로·`prctl` 위장 차단, 180일 미만 Tier 1 Base64/Hex/제로필/삭제 CoW 복구, 단명 `pid=None` SMB 격리 + `120초/8파일` 저속 유출 탐지, 전체 IP `iptables` + DNS 터널/단발 대용량 차단, IP 회전 대응 전역 인증 잠금, 병렬 멀티 워커 사각지대 제거 경로별 CoW 억제).
 - `tests/test_e2e_immune_system.py`: **3 passed** (`401` 인증 관문, 로그인 및 `reveal-response`, 12대 상태 점검, SMB 격리, `victim-pc` 실제 `iptables OUTPUT DROP`, Modbus 502 DPI 프로브, 랜섬웨어 `SIGSTOP`/CoW, 로컬 보안구역, `/api/decepticon/run-benchmark` **8/8**).
 - `scripts/decepticon_redteam_benchmark.py`: **8 / 8 PASSED (`100.0%`)** → [`docs/benchmarks/decepticon_benchmark_results.json`](docs/benchmarks/decepticon_benchmark_results.json) 저장.
 

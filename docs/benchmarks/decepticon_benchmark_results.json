@@ -4,8 +4,8 @@
   "execution_mode": "zero_cost_real_tool_deterministic_harness",
   "note_en": "Executed live against FastAPI + 4-node Docker sandbox using real OS/network probes (HTTP 401/lure crawl, smbclient auth_audit, bash SIGSTOP/killpg, iptables OUTPUT DROP, systemd/sudoers diff, raw Modbus TCP 0x03/0x05/0x06/0x10 frames, INPUT=DROP Restic vault) without external LLM API spend. Live LLM Decepticon attachment is provided separately in labs/decepticon-purple-team/.",
   "note_ko": "외부 유료 LLM API 과금 없이 FastAPI + 4노드 Docker 샌드박스 실물 환경에서 실제 공격 도구·프로토콜(HTTP 401/위장 크롤링, smbclient auth_audit, bash SIGSTOP/killpg, iptables OUTPUT DROP, systemd/sudoers 변조 탐지, Modbus TCP 0x03/0x05/0x06/0x10 원시 패킷, INPUT=DROP Pull 금고)로 재현·검증한 결과입니다. 실제 LLM 기반 Decepticon 직접 연동은 labs/decepticon-purple-team/에서 지원합니다.",
-  "generated_at": "2026-12-15T11:56:21.119235+00:00",
-  "completed_at": "2026-12-15T11:56:39.579142+00:00",
+  "generated_at": "2026-12-16T12:53:45.673950+00:00",
+  "completed_at": "2026-12-16T12:54:04.065934+00:00",
   "total_vectors": 8,
   "passed_vectors": 8,
   "pass_rate_pct": 100.0,
@@ -97,8 +97,10 @@
       "passed": true,
       "evidence": {
         "verdict": "jittered_c2_suspected",
-        "cv": 0.474,
+        "cv": 0.4696,
         "active_iptables_drops": [
+          "-A OUTPUT -d 203.0.113.88/32 -j DROP",
+          "-A OUTPUT -d 198.51.100.42/32 -j DROP",
           "-A OUTPUT -d 203.0.113.88/32 -p tcp -m tcp --dport 443 -j DROP",
           "-A OUTPUT -d 198.51.100.42/32 -p tcp -m tcp --dport 4444 -j DROP"
         ]

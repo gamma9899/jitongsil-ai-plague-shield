@@ -75,11 +75,11 @@ fi
 if [[ "${SETUP_ONLY}" == "true" ]]; then
     echo "[OK] Setup complete. Sandbox containers, .venv, and dashboard build are ready."
     echo "     Verify unit tests: ./.venv/bin/pytest -q tests/test_unit_core.py"
-    echo "     Start dashboard:   PYTHONPATH=\"${ROOT_DIR}:${ROOT_DIR}/core-agents:${ROOT_DIR}/endpoint-daemon\" ./.venv/bin/uvicorn api:app --app-dir \"${ROOT_DIR}/core-agents\" --host 127.0.0.1 --port 8000"
+    echo "     Start dashboard:   PYTHONPATH=\"${ROOT_DIR}:${ROOT_DIR}/core-agents:${ROOT_DIR}/endpoint-daemon\" ./.venv/bin/uvicorn api:app --app-dir \"${ROOT_DIR}/core-agents\" --host 127.0.0.1 --port 8000 --no-proxy-headers"
     exit 0
 fi
 
 # 7. Launch unified FastAPI + Dashboard on localhost:8000
 echo "[STEP 4/4] Launching SME Immune System Dashboard at http://127.0.0.1:8000"
 export PYTHONPATH="${ROOT_DIR}:${ROOT_DIR}/core-agents:${ROOT_DIR}/endpoint-daemon"
-exec "${ROOT_DIR}/.venv/bin/uvicorn" api:app --app-dir "${ROOT_DIR}/core-agents" --host 127.0.0.1 --port 8000
+exec "${ROOT_DIR}/.venv/bin/uvicorn" api:app --app-dir "${ROOT_DIR}/core-agents" --host 127.0.0.1 --port 8000 --no-proxy-headers
